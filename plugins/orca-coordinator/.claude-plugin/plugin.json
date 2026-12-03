@@ -1,7 +1,7 @@
 {
   "name": "orca-coordinator",
-  "description": "Claude Code as the coordinator, Orca dispatched workers (Antigravity first, pi fallback) as the workforce. Applies the owner's standing rules for Orca orchestration on a quota-limited plan: roles, worker choice, micro-task sizing for lightweight pi workers, spec recipe, verification, timed starts and cleanup.",
-  "version": "1.0.0",
+  "description": "Claude Code as the coordinator, Orca dispatched workers as the workforce: cheap builders (Antigravity Claude/GPT models, pi fallback), a strong non-Claude reviewer (Gemini Neon on Antigravity) that checks builds with evidence, and Claude's own final check. Applies the owner's standing rules for Orca orchestration on a quota-limited plan: roles, model choice per role, task sizing, spec recipe, review, verification, timed starts and cleanup.",
+  "version": "1.1.0",
   "author": {
     "name": "Tang Cong Han"
   }
