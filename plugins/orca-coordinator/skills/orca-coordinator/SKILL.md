@@ -6,8 +6,9 @@ description: >-
   (Antigravity CLI, pi agent) do the work: "use orca orchestration", "assign pi
   agent / antigravity as dispatched workers", "let the workers do most of the
   job", "pi agent is lightweight, split the task", "have Neon review it".
-  Cheap workers build, a strong non-Claude reviewer (Gemini Neon on
-  Antigravity) checks their work with evidence, and Claude verifies. Applies the
+  Sonnet and pi builders work in parallel, a strong non-Claude reviewer
+  (Gemini Neon on Antigravity) checks their work with evidence, and Claude
+  verifies. Applies the
   owner's standing rules for Orca orchestration on a quota-limited Claude plan,
   on top of the Orca `orchestration` skill.
 ---
@@ -50,22 +51,30 @@ view first, and say plainly where the owner's material looks wrong.
 
 ## 2. Pick the worker agent and model
 
-The owner pays for Google AI Pro, so Antigravity (`--agent antigravity`) is the
-default for every role. Run `agy models` once per Run and use ids from that
-list; the ids below are examples from Dec 2026. Antigravity meters two separate
-quota buckets, **Gemini** and **Claude/GPT**, each with a 5-hour and a weekly
-limit. First-choice builders and the reviewer draw from different buckets, so
-normal building does not use up the reviewer's quota.
+The owner pays for Google AI Pro and also has pi. Use all of them together: in
+each wave, send every task to the worker that suits it, and run them in
+parallel. Pi uses no Antigravity quota, so giving it the small tasks saves
+Sonnet for the hard ones.
 
-| Role | First choice | Fallback order |
+Run `agy models` once per Run and use ids from that list; the ids below are
+examples from Dec 2026. Antigravity meters two separate quota buckets,
+**Gemini** and **Claude/GPT**, each with a 5-hour and a weekly limit. Sonnet
+builders and the Neon reviewer draw from different buckets, so building does
+not use up the reviewer's quota.
+
+| Task | First choice | Fallback order |
 |---|---|---|
-| Builder | Claude/GPT bucket: `claude-sonnet-5-5-medium` (`-high` for tricky code) | pi, then `gemini-4-hydrogen-high` |
-| Reviewer | Gemini bucket: `gemini-4-neon-high` (`-xhigh` for engine or risk code) | `gemini-4-carbon-high`, then `gemini-4-hydrogen-xhigh`, then a pi reviewer |
+| Code changes, tricky logic, risk or execution code | Sonnet builder: `--agent antigravity --model claude-sonnet-5-5-medium` (`-high` for tricky code) | pi with the task split per section 3, then `gemini-4-hydrogen-high` |
+| Small bounded tasks within section 3 limits: scouts, digests, mapper cards, transcript or frame checks, test runs | pi builder: `--agent pi` | Sonnet, then `gemini-4-hydrogen-high` |
+| Every review and audit | Neon reviewer: `--agent antigravity --model gemini-4-neon-high` (`-xhigh` for engine or risk code) | `gemini-4-carbon-high`, then `gemini-4-hydrogen-xhigh`, then a pi reviewer |
+
+- When unsure whether a task is small enough for pi, give it to Sonnet.
+- The plan table (section 5) shows which worker gets each task.
 
 - Pass `--model <id>` on every Antigravity `worker-start`. Without it Antigravity
   picks its own default, which may sit in the wrong bucket.
 - The builder's Hydrogen fallback draws from the reviewer's Gemini bucket. Use it
-  only when pi is unavailable, and tell the owner that reviews now compete with
+  only when both Sonnet and pi are unavailable, and tell the owner that reviews now compete with
   building for quota.
 - "Unavailable", a missing id, or a NOT_FOUND error at `worker-start`: move that
   task one step down its fallback list. A NOT_FOUND mid-run: section 6 first.
