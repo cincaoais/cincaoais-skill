@@ -1,8 +1,0 @@
-{
-  "name": "rnd",
-  "description": "General-purpose R&D research for any domain — software systems, tools, frameworks, techniques, infrastructure, workflows or trading. Finds existing frameworks, reference repos and practitioner evidence, then produces a decision-ready report with a Claude Code handoff prompt.",
-  "version": "2.0.0",
-  "author": {
-    "name": "Tang Cong Han"
-  }
-}

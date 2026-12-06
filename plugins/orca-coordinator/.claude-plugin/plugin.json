@@ -1,8 +1,0 @@
-{
-  "name": "orca-coordinator",
-  "description": "Claude Code as the coordinator, Orca dispatched workers as the workforce: Sonnet builders (Antigravity) for code and pi builders for small tasks working in parallel, a strong non-Claude reviewer (Gemini Neon on Antigravity) that checks builds with evidence, and Claude's own final check. Applies the owner's standing rules for Orca orchestration on a quota-limited plan: roles, model choice per task, task sizing, spec recipe, review, verification, timed starts and cleanup.",
-  "version": "1.2.0",
-  "author": {
-    "name": "Tang Cong Han"
-  }
-}
