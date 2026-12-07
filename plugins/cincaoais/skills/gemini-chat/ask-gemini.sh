@@ -1,24 +1,47 @@
 #!/usr/bin/env bash
 # Ask Gemini chat one question in the agent Chrome and save the answer as Markdown.
 # Start the agent Chrome first: agent-chrome.sh start
-# Usage: ask-gemini.sh [--deep] <prompt-file> <out.md> [timeout-seconds]
-#   --deep  run Deep Research and save the report (default timeout 3600s, else 600s)
-# Exit codes: 0 ok, 1 usage or tool error, 2 prompt box or Deep Research control not found,
+# Usage: ask-gemini.sh [--deep] [--chat <url>] [--mode <m>] [--thinking <t>] <prompt-file> <out.md> [timeout-seconds]
+#   --deep             run Deep Research in a new chat and save the report (default timeout 3600s, else 600s)
+#   --chat <url>       send a follow-up in an existing chat instead of starting a new one
+#   --mode <m>         auto | hydrogen | neon | carbon
+#   --thinking <t>     low | medium | high
+# Prints the output path, then "chat: <url>" for follow-ups.
+# Exit codes: 0 ok, 1 usage or tool error, 2 prompt box, mode or Deep Research control not found,
 # 3 timed out, 4 empty answer, 5 Gemini replied with an error or refusal, 6 agent Chrome not running.
 set -uo pipefail
 
 PORT="${GEMINI_CHROME_PORT:-9222}"
 export CHROME_DEVTOOLS_SESSION_ID="${CHROME_DEVTOOLS_SESSION_ID:-9e3a1c00-0000-4000-8000-00000000a9e7}"
+USAGE="usage: ask-gemini.sh [--deep] [--chat <url>] [--mode <m>] [--thinking <t>] <prompt-file> <out.md> [timeout-seconds]"
 DEEP=false
-[ "${1:-}" = "--deep" ] && { DEEP=true; shift; }
+CHAT=""
+MODE=""
+THINKING=""
+die() { echo "ask-gemini: $2" >&2; exit "$1"; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --deep) DEEP=true; shift ;;
+    --chat) CHAT="${2:-}"; [ -n "$CHAT" ] || die 1 "--chat needs a chat URL"; shift 2 ;;
+    --mode) MODE="${2:-}"; shift 2 ;;
+    --thinking) THINKING="${2:-}"; shift 2 ;;
+    --*) die 1 "$USAGE" ;;
+    *) break ;;
+  esac
+done
 PROMPT_FILE="${1:-}"
 OUT="${2:-}"
 if $DEEP; then TIMEOUT="${3:-3600}"; POLL=15; else TIMEOUT="${3:-600}"; POLL=5; fi
 BOX='div[contenteditable="true"][role="textbox"]'
+PICKER='button[aria-label^="Open mode picker"]'
+RADIO='gem-menu-item[role=menuitemradio]'
 
-die() { echo "ask-gemini: $2" >&2; exit "$1"; }
+case "$MODE" in ""|auto|hydrogen|neon|carbon) ;; *) die 1 "--mode must be auto, hydrogen, neon or carbon" ;; esac
+case "$THINKING" in ""|low|medium|high) ;; *) die 1 "--thinking must be low, medium or high" ;; esac
+case "$CHAT" in ""|https://gemini.google.com/app/*) ;; *) die 1 "--chat must be a https://gemini.google.com/app/... URL" ;; esac
+$DEEP && [ -n "$CHAT" ] && die 1 "--deep always starts a new chat; follow up on a report in a new chat with the report pasted in"
 
-[ -n "$PROMPT_FILE" ] && [ -n "$OUT" ] || die 1 "usage: ask-gemini.sh [--deep] <prompt-file> <out.md> [timeout-seconds]"
+[ -n "$PROMPT_FILE" ] && [ -n "$OUT" ] || die 1 "$USAGE"
 [ -s "$PROMPT_FILE" ] || die 1 "prompt file missing or empty: $PROMPT_FILE"
 command -v jq >/dev/null || die 1 "jq is required"
 command -v chrome-devtools >/dev/null || die 1 "chrome-devtools is required: npm i -g chrome-devtools-mcp"
@@ -36,7 +59,15 @@ click_text() {
   js "() => { const b = [...document.querySelectorAll('$1')].find(e => $2.test((e.innerText || '').trim())); if (b) b.click(); return !!b; }"
 }
 
-PAGE=$(chrome-devtools new_page "https://gemini.google.com/app" --background true --output-format json 2>/dev/null \
+# Pick a radio item in the mode picker whose text matches a regex; prints true or false.
+pick() {
+  js "() => { const p = document.querySelector('$PICKER'); if (p.getAttribute('aria-expanded') !== 'true') p.click(); return true; }" >/dev/null
+  sleep 1
+  click_text "$RADIO" "$1"
+  sleep 1
+}
+
+PAGE=$(chrome-devtools new_page "${CHAT:-https://gemini.google.com/app}" --background true --output-format json 2>/dev/null \
   | jq -r '.pages[] | select(.selected) | .id')
 [ -n "$PAGE" ] || die 1 "could not open a page in the agent Chrome"
 trap 'chrome-devtools close_page "$PAGE" >/dev/null 2>&1' EXIT
@@ -47,6 +78,41 @@ for _ in $(seq 1 20); do
 done
 [ "$(js "() => !!document.querySelector('$BOX')")" = "true" ] \
   || die 2 "prompt box not found; Gemini's page may have changed or need sign-in"
+
+if [ -n "$CHAT" ]; then
+  # Wait until the earlier turns have loaded, so the new answer is counted correctly.
+  PREV=-1
+  for _ in $(seq 1 30); do
+    sleep 1
+    N=$(js "() => document.querySelectorAll('model-response').length")
+    [ "${N:-0}" -gt 0 ] && [ "$N" = "$PREV" ] && break
+    PREV="$N"
+  done
+  [ "${N:-0}" -gt 0 ] || die 2 "chat did not load: $CHAT"
+fi
+
+if [ -n "$MODE$THINKING" ]; then
+  for _ in $(seq 1 20); do
+    [ "$(js "() => !!document.querySelector('$PICKER')")" = "true" ] && break
+    sleep 1
+  done
+  [ "$(js "() => !!document.querySelector('$PICKER')")" = "true" ] || die 2 "mode picker not found"
+fi
+if [ -n "$MODE" ]; then
+  case "$MODE" in auto) RE='/^Auto/' ;; *) RE="/${MODE^}/" ;; esac
+  [ "$(pick "$RE")" = "true" ] || die 2 "mode $MODE not found in the mode picker"
+fi
+if [ -n "$THINKING" ]; then
+  [ "$(pick "/^${THINKING^}/")" = "true" ] || die 2 "thinking level $THINKING not found in the mode picker"
+fi
+if [ -n "$MODE$THINKING" ]; then
+  js "() => { const p = document.querySelector('$PICKER'); if (p.getAttribute('aria-expanded') !== 'true') p.click(); return true; }" >/dev/null
+  sleep 1
+  CHECKED=$(js "() => [...document.querySelectorAll('$RADIO')].filter(e => e.getAttribute('aria-checked') === 'true').map(e => e.innerText.trim().replace(/\\s+/g, ' ')).join(' | ')")
+  chrome-devtools press_key "$PAGE" Escape >/dev/null 2>&1
+  [ -z "$MODE" ] || grep -qi "${MODE}" <<<"$CHECKED" || die 2 "mode $MODE did not switch on (checked: $CHECKED)"
+  [ -z "$THINKING" ] || grep -qi "^${THINKING}\| ${THINKING}" <<<"$CHECKED" || die 2 "thinking $THINKING did not switch on (checked: $CHECKED)"
+fi
 
 if $DEEP; then
   MENU='.cdk-overlay-container button, .cdk-overlay-container [role^=menuitem]'
@@ -130,7 +196,11 @@ mkdir -p "$(dirname "$OUT")"
   fi
 } > "$OUT"
 echo "$OUT"
+echo "chat: $CHAT_URL"
 
 if [ "${#ANSWER}" -lt 200 ] && grep -qiE "encountered an error|hard time fulfilling|try again|can't help with that" <<<"$ANSWER"; then
   die 5 "Gemini replied with an error or refusal (saved to $OUT); reword as a fuller question and retry once"
+fi
+if grep -q '^Thinking Process:' <<<"$ANSWER"; then
+  die 5 "Gemini replied with its internal reasoning instead of an answer (saved to $OUT); ask again in a new chat"
 fi

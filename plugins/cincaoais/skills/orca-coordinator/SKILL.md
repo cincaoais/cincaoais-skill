@@ -25,6 +25,7 @@ Run `agy models` once per run and use its ids; the ids below are Dec 2026 exampl
 |---|---|---|
 | Code changes, tricky logic, risk or execution code | Sonnet builder: `--agent antigravity --model <sonnet-id>` (`-high` for tricky code) | pi, split per section 3; then `gemini-4-hydrogen-high` |
 | Small bounded tasks within section 3: scouts, digests, mapper cards, frame checks, test runs | pi builder: `--agent pi` | Sonnet, then `gemini-4-hydrogen-high` |
+| Gemini chat research session (multi-turn, per the gemini-chat skill) | Antigravity worker (`--model <sonnet-id>`, or `gemini-4-neon-high`) | pi for single questions with no follow-up only |
 | Every review and audit | Neon reviewer: `--agent antigravity --model gemini-pro-orchestrator-neon` (Neon plans, Hydrogen executes); `gemini-4-neon-high` / `-xhigh` for engine or risk code | `gemini-4-carbon-high`, then a pi reviewer with smaller scope |
 
 - Pass `--model <id>` on every Antigravity `worker-start`; its default may sit in the wrong bucket.
