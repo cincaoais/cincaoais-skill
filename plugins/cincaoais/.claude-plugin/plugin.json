@@ -1,8 +1,8 @@
 {
   "name": "cincaoais",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "author": {
     "name": "Cincao Ais"
   },
-  "description": "Coordinator-and-worker agent skills: orchestrate, orca-coordinator, build and toilet."
+  "description": "Coordinator-and-worker agent skills: orchestrate, orca-coordinator, build, toilet and gemini-chat."
 }
