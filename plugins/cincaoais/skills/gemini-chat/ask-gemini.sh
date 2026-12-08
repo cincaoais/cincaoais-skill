@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Ask Gemini chat one question in the agent Chrome and save the answer as Markdown.
-# Start the agent Chrome first: agent-chrome.sh start
+# If the agent Chrome is not running, this call starts it and closes it again when done.
 # Usage: ask-gemini.sh [--deep] [--chat <url>] [--mode <m>] [--thinking <t>] <prompt-file> <out.md> [timeout-seconds]
 #   --deep             run Deep Research in a new chat and save the report (default timeout 3600s, else 600s)
 #   --chat <url>       send a follow-up in an existing chat instead of starting a new one
@@ -8,7 +8,7 @@
 #   --thinking <t>     low | medium | high
 # Prints the output path, then "chat: <url>" for follow-ups.
 # Exit codes: 0 ok, 1 usage or tool error, 2 prompt box, mode or Deep Research control not found,
-# 3 timed out, 4 empty answer, 5 Gemini replied with an error or refusal, 6 agent Chrome not running.
+# 3 timed out, 4 empty answer, 5 Gemini replied with an error or refusal, 6 agent Chrome would not start.
 set -uo pipefail
 
 PORT="${GEMINI_CHROME_PORT:-9222}"
@@ -45,8 +45,20 @@ $DEEP && [ -n "$CHAT" ] && die 1 "--deep always starts a new chat; follow up on 
 [ -s "$PROMPT_FILE" ] || die 1 "prompt file missing or empty: $PROMPT_FILE"
 command -v jq >/dev/null || die 1 "jq is required"
 command -v chrome-devtools >/dev/null || die 1 "chrome-devtools is required: npm i -g chrome-devtools-mcp"
-curl -s --max-time 2 "http://127.0.0.1:$PORT/json/version" >/dev/null \
-  || die 6 "agent Chrome is not running; run agent-chrome.sh start"
+
+# Start the agent Chrome when it is not running, and close it again on exit if this call started it.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PAGE=""
+STARTED_CHROME=false
+cleanup() {
+  [ -n "$PAGE" ] && chrome-devtools close_page "$PAGE" >/dev/null 2>&1
+  $STARTED_CHROME && bash "$HERE/agent-chrome.sh" stop >/dev/null
+}
+trap cleanup EXIT
+if ! curl -s --max-time 2 "http://127.0.0.1:$PORT/json/version" >/dev/null; then
+  STARTED_CHROME=true
+  bash "$HERE/agent-chrome.sh" start >/dev/null || die 6 "could not start the agent Chrome"
+fi
 
 # Run a function in the page and print what it returned, as a plain string.
 js() {
@@ -70,7 +82,6 @@ pick() {
 PAGE=$(chrome-devtools new_page "${CHAT:-https://gemini.google.com/app}" --background true --output-format json 2>/dev/null \
   | jq -r '.pages[] | select(.selected) | .id')
 [ -n "$PAGE" ] || die 1 "could not open a page in the agent Chrome"
-trap 'chrome-devtools close_page "$PAGE" >/dev/null 2>&1' EXIT
 
 for _ in $(seq 1 20); do
   [ "$(js "() => !!document.querySelector('$BOX')")" = "true" ] && break

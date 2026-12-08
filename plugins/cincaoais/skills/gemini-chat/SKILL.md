@@ -25,25 +25,24 @@ without it.
 
 ## Commands
 
-The agent Chrome opens a debugging port on 127.0.0.1. Any program on this PC can use that port to act
-as the user's Google account, so keep it open only while research runs, and always run `stop` at the
-end, also after a failure.
+On Windows, run the scripts with Git Bash by its full path: `"C:\Program Files\Git\bin\bash.exe"`.
+A bare `bash` in PowerShell can start WSL instead.
 
 ```
-bash <skill-dir>/agent-chrome.sh start
 bash <skill-dir>/ask-gemini.sh [--mode neon] [--thinking high] <prompt-file> <out.md>   # new chat
 bash <skill-dir>/ask-gemini.sh --chat <url> <prompt-file> <out.md>                     # follow-up
 bash <skill-dir>/ask-gemini.sh --deep <prompt-file> <out.md>                           # Deep Research
-bash <skill-dir>/agent-chrome.sh stop
+bash <skill-dir>/agent-chrome.sh stop                                                  # always last
 ```
 
 - Each call prints the output path, then `chat: <url>`; pass that URL to `--chat` for the next turn.
 - Modes: `neon` (deeper analysis) or `carbon` (code and complex work) with `--thinking high` for
   research; `hydrogen` for quick facts. Set them on the first turn; follow-ups keep the chat's mode.
-- Neon High takes 60-90s per turn. Deep Research takes about 4 minutes and uses the user's Deep
-  Research allowance.
+- Neon High takes 60-90s per turn. Deep Research takes about 4 minutes, uses the user's Deep Research
+  allowance, and makes Gemini email the user a copy of the report.
 - Save files under the run folder: `.cincaoais/<run>/gemini/<topic>/<turn>.md`.
-- Separate topics can run in parallel, each in its own chat.
+- Run one Gemini session at a time. Topics go one after another, never in parallel workers: one
+  call's cleanup closes the agent Chrome under another.
 
 | Exit | Meaning | Do |
 |---|---|---|
@@ -51,8 +50,20 @@ bash <skill-dir>/agent-chrome.sh stop
 | 2 | Prompt box, mode or Deep Research control not found | Gemini's page changed or the sign-in expired. Stop and tell the coordinator; do not patch around it |
 | 3 | Timed out, or no research plan appeared | Retry once with a longer timeout |
 | 5 | Error, refusal, or Gemini's internal reasoning instead of an answer | Reword, retry once in a new chat, then report it |
-| 6 | Agent Chrome not running | Run `agent-chrome.sh start` |
+| 6 | Agent Chrome would not start | Report it; the user may need to sign in again |
 | 1, 4 | Tool or usage error, empty answer | Report the stderr line |
+
+## Closing the signed-in Chrome
+
+The agent Chrome holds the user's Google sign-in and opens a debugging port on 127.0.0.1 that any
+program on this PC can use. It must not stay open after the work:
+
+- `ask-gemini.sh` starts the agent Chrome when it is not running and closes it again when that call
+  ends, so between turns nothing is left open.
+- If something ran `agent-chrome.sh start` first, `ask-gemini.sh` leaves Chrome open for the next call.
+- Always finish with `agent-chrome.sh stop`, also after a failure. It closes Chrome and the
+  chrome-devtools daemon, and exits 1 if any of their processes or the port remain. Report that
+  failure; never leave it.
 
 ## Research session (one topic)
 
@@ -72,12 +83,16 @@ new report. Paste the report into a new Neon chat and follow up there.
 
 ## Who runs it
 
-- A research session: one Antigravity worker per topic (see orca-coordinator). It needs judgment to
-  write follow-ups, and Claude quota is too limited for long sessions.
-- A single question with no follow-up: a pi worker.
+| Choice | Worker | Session |
+|---|---|---|
+| First | Antigravity `gemini-4-hydrogen-medium`; `gemini-4-neon-high` for hard topics | up to 8 turns |
+| Fallback | pi | up to 5 turns, file-based: each turn read only the latest answer and the notes file, append to the notes file, then write the next question |
+| Last | Claude Code Sonnet subagent | only after the user says yes for this run |
+
+- A single question with no follow-up goes to pi.
 - Put the absolute paths of both scripts and of every prompt and output file in the worker's spec,
-  with the start, ask, stop order; workers do not load this skill. The coordinator reads only the
-  notes file.
+  with the Git Bash path and the final `agent-chrome.sh stop`; workers do not load this skill. The
+  coordinator reads only the notes file.
 
 ## Trust
 
