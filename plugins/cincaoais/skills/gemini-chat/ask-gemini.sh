@@ -8,7 +8,8 @@
 #   --chat <url>     follow up in an existing chat; the chat keeps its mode
 #   --task           new chat in Task mode (Task has no thinking level and no Deep Research)
 #   --deep           Deep Research in a new chat (default timeout 3600s, else 600s)
-#   --no-wait        with --deep: click "Start research", print "chat: <url>" and exit 0 without the report
+#   --no-wait        with --deep: print "chat: <url>" and exit 0 once the prompt is sent; --collect
+#                    (or deep-watch.sh) clicks "Start research" when the plan shows
 #   --collect <url>  read a Deep Research chat without typing: exit 0 with the report saved, or 9 while
 #                    it is still running (clicks "Start research" first if the plan is still waiting)
 #   --mode <m>       auto | hydrogen | neon   (new Chat-mode chats default to neon)
@@ -315,23 +316,15 @@ DEEP_STATE_JS='(() => JSON.stringify({
   len: (document.querySelector("#extended-response-message-content")?.innerText || "").length }))()'
 START_JS='(() => { const b = [...document.querySelectorAll("button")].find(e => /^Start research$/i.test(e.innerText.trim())); if (b) b.click(); return String(!!b); })()'
 
-# --deep --no-wait: click "Start research" once the plan shows, then hand back the chat URL.
-start_research() {
-  local r i elapsed=0 chat
-  if [ ! -e "$ST/started" ]; then
-    while :; do
-      note_chat_url
-      jsv r "$START_JS"; [ "$r" = true ] && break
-      [ "$elapsed" -ge 180 ] && die 3 "Gemini showed no research plan to start within 180s"
-      sleep 5; elapsed=$((elapsed + 5))
-    done
-    : > "$ST/started"   # a retry after a browser failure must not wait for the button again
-  fi
-  for i in $(seq 1 10); do
+# --deep --no-wait: hand back the chat URL once the prompt is sent. The plan can take 10+ minutes to
+# show, so clicking "Start research" is left to --collect.
+print_chat_url() {
+  local i chat
+  for i in $(seq 1 60); do
     note_chat_url; [ -s "$ST/chat_url" ] && break; sleep 1
   done
   chat=$(cat "$ST/chat_url" 2>/dev/null)
-  [ -n "$chat" ] || die 3 "research started, but its chat URL is unknown; find it in Gemini's history"
+  [ -n "$chat" ] || die 3 "the prompt was sent, but its chat URL is unknown; find it in Gemini's history"
   echo "chat: $chat"
 }
 
@@ -376,8 +369,8 @@ wait_answer() {
       return 0
     fi
     last="$len"
-    if $DEEP && ! $started && [ "$done" != true ] && [ "$elapsed" -ge 180 ]; then
-      die 3 "Gemini showed no research plan to start within 180s"
+    if $DEEP && ! $started && [ "$done" != true ] && [ "$elapsed" -ge 1200 ]; then
+      die 3 "Gemini showed no research plan to start within 1200s"
     fi
     [ "$elapsed" -ge "$TIMEOUT" ] && die 3 "no finished answer after ${TIMEOUT}s"
   done
@@ -462,7 +455,7 @@ attempt() {
   has "$BOX" || die 2 "prompt box not found; Gemini's page may have changed"
   if [ -n "$COLLECT" ]; then collect; return; fi
   [ -e "$ST/sent" ] || send
-  if $NO_WAIT; then start_research; return; fi
+  if $NO_WAIT; then print_chat_url; return; fi
   wait_answer
   save
 }
