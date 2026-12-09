@@ -15,4 +15,4 @@ Personal agent skills in one plugin, `cincaoais`.
 - `orca-coordinator` — Claude Code coordinates Orca workers: pi for light tasks, Gemini on Antigravity for review.
 - `build` — build a feature: research, develop, review, verify, clean up.
 - `toilet` — remove comments, stale docs and specs so agents read the code.
-- `gemini-chat` — ask Gemini chat on your own account through Orca's browser (a separate agent Chrome as fallback) and save answers as Markdown.
+- `gemini-chat` — ask Gemini chat on your own account through Orca's browser (Deep Research, and the fallback, in a separate agent Chrome) and save answers as Markdown.

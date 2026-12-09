@@ -5,7 +5,7 @@ ORCA="${ORCA_CLI_COMMAND:-orca}"
 PORT="${GEMINI_CHROME_PORT:-9222}"
 export CHROME_DEVTOOLS_SESSION_ID="${CHROME_DEVTOOLS_SESSION_ID:-9e3a1c00-0000-4000-8000-00000000a9e7}"
 ORCA_TRIES=5
-USAGE="usage: ask-gemini.sh [--chat <url>] [--task] [--deep [--no-wait]] [--collect <url>] [--mode <m>] [--thinking <t>] [--backend orca|chrome] <prompt-file> <out.md> [timeout-seconds]"
+USAGE="usage: ask-gemini.sh [--chat <url>] [--task] [--deep] [--collect <url>] [--mode <m>] [--thinking <t>] [--backend orca|chrome] <prompt-file> <out.md> [timeout-seconds]"
 HOME_URL="https://gemini.google.com/app"
 
 BOX='div[contenteditable="true"][role="textbox"]'
@@ -18,13 +18,13 @@ MENU='[role="menu"]'
 die() { echo "ask-gemini: $2" >&2; exit "$1"; }
 bfail() { echo "ask-gemini: [$B] $1" >&2; exit 7; }
 
-CHAT="" TASK=false DEEP=false NO_WAIT=false COLLECT="" MODE="" THINKING="" ONLY=""
+CHAT="" TASK=false DEEP=false COLLECT="" MODE="" THINKING="" ONLY=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --chat) CHAT="${2:-}"; [ -n "$CHAT" ] || die 1 "--chat needs a chat URL"; shift 2 ;;
     --task) TASK=true; shift ;;
     --deep) DEEP=true; shift ;;
-    --no-wait) NO_WAIT=true; shift ;;
+    --no-wait) die 1 "--no-wait was removed: Deep Research only finishes while its tab stays open; run --deep and wait" ;;
     --collect) COLLECT="${2:-}"; [ -n "$COLLECT" ] || die 1 "--collect needs a chat URL"; shift 2 ;;
     --mode) MODE="${2:-}"; shift 2 ;;
     --thinking) THINKING="${2:-}"; shift 2 ;;
@@ -41,7 +41,6 @@ case "$MODE" in ""|auto|hydrogen|neon) ;; carbon) die 1 "Gemini no longer offers
 case "$THINKING" in ""|low|medium|high) ;; *) die 1 "--thinking must be low, medium or high" ;; esac
 case "$ONLY" in ""|orca|chrome) ;; *) die 1 "--backend must be orca or chrome" ;; esac
 case "$CHAT" in ""|https://gemini.google.com/app/*) ;; *) die 1 "--chat must be a https://gemini.google.com/app/... URL" ;; esac
-$NO_WAIT && ! $DEEP && die 1 "--no-wait only works with --deep"
 if [ -n "$COLLECT" ]; then
   case "$COLLECT" in https://gemini.google.com/app/*) ;; *) die 1 "--collect must be a https://gemini.google.com/app/... URL" ;; esac
   $DEEP || $TASK || [ -n "$CHAT$MODE$THINKING" ] && die 1 "--collect takes no other chat options; it only reads an existing Deep Research chat"
@@ -58,6 +57,13 @@ command -v jq >/dev/null || die 1 "jq is required"
 if [ -z "$CHAT" ] && ! $DEEP; then
   [ -n "$MODE" ] || MODE=neon
   $TASK || [ -n "$THINKING" ] || THINKING=high
+fi
+# Deep Research never finished in Orca's browser (0 of 5 on 2026-12-09) and finished in Chrome
+# (2 of 2), both on Hydrogen with High thinking.
+if $DEEP && [ -z "$COLLECT" ]; then
+  [ -n "$MODE" ] || MODE=hydrogen
+  [ -n "$THINKING" ] || THINKING=high
+  [ -n "$ONLY" ] || ONLY=chrome
 fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -278,42 +284,52 @@ STATE_JS='(() => {
     done: !!last?.querySelector("button[aria-label=\"Copy response\"]") && !document.querySelector("button[aria-label=\"Stop response\"]"),
     len: (last?.innerText || "").length });
 })()'
-DEEP_STATE_JS='(() => JSON.stringify({
-  n: 1,
-  done: [...document.querySelectorAll("button")].some(e => /Share & Export/.test(e.innerText)) && !document.querySelector("button[aria-label*=Stop]"),
-  len: (document.querySelector("#extended-response-message-content")?.innerText || "").length }))()'
-# The "Start research" button stays in the chat, greyed out, after the research starts: skip it then.
+# The report opens in a side panel when its card is clicked. A finished report fills the panel; a
+# research that never ran leaves only the report title there.
+DEEP_STATE_JS='(() => {
+  const r = [...document.querySelectorAll("section[data-test-id=model-response]")], last = r[r.length - 1];
+  const reply = (last?.innerText || "").replace(/\s+/g, " ").trim();
+  const card = last?.querySelector("[data-test-id=canvas-artifact-card]");
+  const busy = !!card && !!(card.closest("[aria-busy=true]") || card.querySelector("[aria-busy=true]"));
+  const body = document.querySelector("[data-testid=side-panel-deep-research-content]");
+  if (card && !busy && !body) (card.closest("button") || card).click();
+  const title = (body?.querySelector("[data-testid=deep-research-report-title]")?.innerText || "").trim();
+  const len = body ? Math.max(0, body.innerText.trim().length - title.length) : -1;
+  const completed = /completed your research/i.test(reply);
+  return JSON.stringify({ n: 1, done: completed && len > 200, empty: !!card && !busy && !completed && len >= 0 && len < 50,
+    len, reply: card ? "" : reply.slice(0, 300), rlen: reply.length });
+})()'
 START_JS='(() => { const b = [...document.querySelectorAll("button")].find(e => /^Start research$/i.test(e.innerText.trim()) && !e.disabled && e.getAttribute("aria-disabled") !== "true"); if (b) b.click(); return String(!!b); })()'
+WAITING_JS='String([...document.querySelectorAll("button")].some(e => /^Start research$/i.test(e.innerText.trim()) && !e.disabled && e.getAttribute("aria-disabled") !== "true"))'
+GEMINI_ERROR='encountering an error|encountered an error|hard time fulfilling|something went wrong|can.t help with that'
+EMPTY_AFTER=300
 
-# --deep --no-wait: hand back the chat URL once the prompt is sent. The plan can take 10+ minutes to
-# show, so clicking "Start research" is left to --collect.
-print_chat_url() {
-  local i chat
-  for i in $(seq 1 60); do
-    note_chat_url; [ -s "$ST/chat_url" ] && break; sleep 1
-  done
-  chat=$(cat "$ST/chat_url" 2>/dev/null)
-  [ -n "$chat" ] || die 3 "the prompt was sent, but its chat URL is unknown; find it in Gemini's history"
-  echo "chat: $chat"
+# A short error reply with no report card: Gemini refused or failed before the research began.
+deep_error() {
+  local reply rlen; reply=$(jq -r '.reply // ""' <<<"$1" 2>/dev/null); rlen=$(jq -r '.rlen // 0' <<<"$1" 2>/dev/null)
+  [ -n "$reply" ] && [ "$rlen" -lt 300 ] && grep -qiE "$GEMINI_ERROR" <<<"$reply" \
+    && die 5 "Gemini replied with an error instead of a research plan: $reply"
 }
 
 collect() {
-  local i s r done len last=-1
+  local i s r done len empty last=-1 empties=0
   for i in $(seq 1 10); do
     sleep 3
     jsv s "$DEEP_STATE_JS"
-    done=$(jq -r '.done' <<<"$s" 2>/dev/null); len=$(jq -r '.len' <<<"$s" 2>/dev/null)
-    if [ "$done" = true ] && [ "${len:-0}" -gt 0 ] && [ "$len" = "$last" ]; then save; return; fi
+    done=$(jq -r '.done' <<<"$s" 2>/dev/null); len=$(jq -r '.len' <<<"$s" 2>/dev/null); empty=$(jq -r '.empty' <<<"$s" 2>/dev/null)
+    if [ "$done" = true ] && [ "$len" = "$last" ]; then save; return; fi
     last="$len"
-    [ "$done" = true ] && continue
-    jsv r "$START_JS"
-    if [ "$r" = true ]; then echo "ask-gemini: the research plan was still waiting; clicked Start research" >&2; exit 9; fi
+    deep_error "$s"
+    if [ "$empty" = true ]; then empties=$((empties + 1)); else empties=0; fi
+    [ "$empties" -ge 5 ] && die 10 "Deep Research ended without a report (its panel holds only the title); ask again with --deep"
   done
+  jsv r "$WAITING_JS"
+  [ "$r" = true ] && die 10 "the research plan was never started; ask again with --deep"
   echo "ask-gemini: Deep Research is still running" >&2; exit 9
 }
 
 wait_answer() {
-  local want s n done len last=-1 elapsed=0 started=false r
+  local want s n done len last=-1 elapsed=0 started=false r empty empty_for=0
   want=$(cat "$ST/want")
   while :; do
     sleep "$POLL"; elapsed=$((elapsed + POLL))
@@ -338,6 +354,12 @@ wait_answer() {
       return 0
     fi
     last="$len"
+    if $DEEP; then
+      deep_error "$s"
+      empty=$(jq -r '.empty' <<<"$s" 2>/dev/null)
+      if [ "$empty" = true ]; then empty_for=$((empty_for + POLL)); else empty_for=0; fi
+      [ "$empty_for" -ge "$EMPTY_AFTER" ] && die 10 "Deep Research ended without a report (its panel held only the title for ${EMPTY_AFTER}s); ask again in a new call"
+    fi
     if $DEEP && ! $started && [ "$done" != true ] && [ "$elapsed" -ge 1200 ]; then
       die 3 "Gemini showed no research plan to start within 1200s"
     fi
@@ -350,8 +372,8 @@ ICONS='thumb_up|thumb_down|content_copy|more_horiz|refresh|share|edit|volume_up|
 save() {
   local answer sources chat
   if $DEEP; then
-    jsv answer 'document.querySelector("#extended-response-message-content")?.innerText || ""'
-    jsv sources '[...new Set([...document.querySelectorAll("deep-research-immersive-panel a[href^=http]")].map(a => a.href).filter(h => !/google\.com$/.test(new URL(h).hostname)))].map(h => "- " + h).join("\n")'
+    jsv answer 'document.querySelector("[data-testid=side-panel-deep-research-content]")?.innerText || ""'
+    jsv sources '[...new Set([...(document.querySelector("[data-testid=side-panel-deep-research-content]")?.querySelectorAll("a[href^=http]") || [])].map(a => a.href).filter(h => !/google\.com$/.test(new URL(h).hostname)))].map(h => "- " + h).join("\n")'
   else
     jsv answer '([...document.querySelectorAll("section[data-test-id=model-response]")].pop()?.innerText || "").replace(/^Gemini said\s*/, "")'
     jsv sources '(() => { const r = [...document.querySelectorAll("section[data-test-id=model-response]")].pop(); if (!r) return ""; return [...new Set([...r.querySelectorAll("a[href^=http]")].map(a => a.href).filter(h => !/google\.com$/.test(new URL(h).hostname)))].map(h => "- " + h).join("\n"); })()'
@@ -423,7 +445,6 @@ attempt() {
   has "$BOX" || die 2 "prompt box not found; Gemini's page may have changed"
   if [ -n "$COLLECT" ]; then collect; return; fi
   [ -e "$ST/sent" ] || send
-  if $NO_WAIT; then print_chat_url; return; fi
   wait_answer
   save
 }
