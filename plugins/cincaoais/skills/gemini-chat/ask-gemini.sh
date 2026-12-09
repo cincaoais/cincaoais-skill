@@ -8,20 +8,24 @@
 #   --chat <url>     follow up in an existing chat; the chat keeps its mode
 #   --task           new chat in Task mode (Task has no thinking level and no Deep Research)
 #   --deep           Deep Research in a new chat (default timeout 3600s, else 600s)
+#   --no-wait        with --deep: click "Start research", print "chat: <url>" and exit 0 without the report
+#   --collect <url>  read a Deep Research chat without typing: exit 0 with the report saved, or 9 while
+#                    it is still running (clicks "Start research" first if the plan is still waiting)
 #   --mode <m>       auto | hydrogen | neon   (new Chat-mode chats default to neon)
 #   --thinking <t>   low | medium | high      (new Chat-mode chats default to high)
 #   --backend <b>    orca | chrome: use only that browser
 # Prints the output path, then "chat: <url>" for follow-ups.
 # Exit codes: 0 ok, 1 usage or tool error, 2 a Gemini control was not found or did not respond,
 # 3 timed out, 4 empty answer, 5 Gemini replied with an error, refusal or its internal reasoning,
-# 6 no usable browser: Orca and the agent Chrome both failed or are signed out.
+# 6 no usable browser: Orca and the agent Chrome both failed or are signed out,
+# 9 (--collect only) Deep Research is still running.
 set -uo pipefail
 
 ORCA="${ORCA_CLI_COMMAND:-orca}"
 PORT="${GEMINI_CHROME_PORT:-9222}"
 export CHROME_DEVTOOLS_SESSION_ID="${CHROME_DEVTOOLS_SESSION_ID:-9e3a1c00-0000-4000-8000-00000000a9e7}"
 ORCA_TRIES=5
-USAGE="usage: ask-gemini.sh [--chat <url>] [--task] [--deep] [--mode <m>] [--thinking <t>] [--backend orca|chrome] <prompt-file> <out.md> [timeout-seconds]"
+USAGE="usage: ask-gemini.sh [--chat <url>] [--task] [--deep [--no-wait]] [--collect <url>] [--mode <m>] [--thinking <t>] [--backend orca|chrome] <prompt-file> <out.md> [timeout-seconds]"
 HOME_URL="https://gemini.google.com/app"
 
 BOX='div[contenteditable="true"][role="textbox"]'
@@ -35,12 +39,14 @@ die() { echo "ask-gemini: $2" >&2; exit "$1"; }
 # The browser itself failed (not Gemini's page): exit 7 so the caller retries or falls back.
 bfail() { echo "ask-gemini: [$B] $1" >&2; exit 7; }
 
-CHAT="" TASK=false DEEP=false MODE="" THINKING="" ONLY=""
+CHAT="" TASK=false DEEP=false NO_WAIT=false COLLECT="" MODE="" THINKING="" ONLY=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --chat) CHAT="${2:-}"; [ -n "$CHAT" ] || die 1 "--chat needs a chat URL"; shift 2 ;;
     --task) TASK=true; shift ;;
     --deep) DEEP=true; shift ;;
+    --no-wait) NO_WAIT=true; shift ;;
+    --collect) COLLECT="${2:-}"; [ -n "$COLLECT" ] || die 1 "--collect needs a chat URL"; shift 2 ;;
     --mode) MODE="${2:-}"; shift 2 ;;
     --thinking) THINKING="${2:-}"; shift 2 ;;
     --backend) ONLY="${2:-}"; shift 2 ;;
@@ -56,6 +62,12 @@ case "$MODE" in ""|auto|hydrogen|neon) ;; carbon) die 1 "Gemini no longer offers
 case "$THINKING" in ""|low|medium|high) ;; *) die 1 "--thinking must be low, medium or high" ;; esac
 case "$ONLY" in ""|orca|chrome) ;; *) die 1 "--backend must be orca or chrome" ;; esac
 case "$CHAT" in ""|https://gemini.google.com/app/*) ;; *) die 1 "--chat must be a https://gemini.google.com/app/... URL" ;; esac
+$NO_WAIT && ! $DEEP && die 1 "--no-wait only works with --deep"
+if [ -n "$COLLECT" ]; then
+  case "$COLLECT" in https://gemini.google.com/app/*) ;; *) die 1 "--collect must be a https://gemini.google.com/app/... URL" ;; esac
+  $DEEP || $TASK || [ -n "$CHAT$MODE$THINKING" ] && die 1 "--collect takes no other chat options; it only reads an existing Deep Research chat"
+  DEEP=true
+fi
 $DEEP && [ -n "$CHAT" ] && die 1 "--deep always starts a new chat; follow up on a report in a new chat with the report pasted in"
 $TASK && [ -n "$CHAT" ] && die 1 "--task starts a new chat; a follow-up keeps its chat's mode"
 $TASK && $DEEP && die 1 "Task mode has no Deep Research"
@@ -71,6 +83,7 @@ fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ST="$(mktemp -d)"
+[ -z "$COLLECT" ] || echo "$COLLECT" > "$ST/chat_url"
 STARTED_CHROME=false
 on_exit() {
   rm -rf "$ST"
@@ -302,6 +315,41 @@ DEEP_STATE_JS='(() => JSON.stringify({
   len: (document.querySelector("#extended-response-message-content")?.innerText || "").length }))()'
 START_JS='(() => { const b = [...document.querySelectorAll("button")].find(e => /^Start research$/i.test(e.innerText.trim())); if (b) b.click(); return String(!!b); })()'
 
+# --deep --no-wait: click "Start research" once the plan shows, then hand back the chat URL.
+start_research() {
+  local r i elapsed=0 chat
+  if [ ! -e "$ST/started" ]; then
+    while :; do
+      note_chat_url
+      jsv r "$START_JS"; [ "$r" = true ] && break
+      [ "$elapsed" -ge 180 ] && die 3 "Gemini showed no research plan to start within 180s"
+      sleep 5; elapsed=$((elapsed + 5))
+    done
+    : > "$ST/started"   # a retry after a browser failure must not wait for the button again
+  fi
+  for i in $(seq 1 10); do
+    note_chat_url; [ -s "$ST/chat_url" ] && break; sleep 1
+  done
+  chat=$(cat "$ST/chat_url" 2>/dev/null)
+  [ -n "$chat" ] || die 3 "research started, but its chat URL is unknown; find it in Gemini's history"
+  echo "chat: $chat"
+}
+
+# --collect: one look at a running Deep Research chat. Never touches the prompt box.
+collect() {
+  local i s r done len last=-1
+  for i in $(seq 1 10); do
+    sleep 3
+    jsv r "$START_JS"
+    if [ "$r" = true ]; then echo "ask-gemini: the research plan was still waiting; clicked Start research" >&2; exit 9; fi
+    jsv s "$DEEP_STATE_JS"
+    done=$(jq -r '.done' <<<"$s" 2>/dev/null); len=$(jq -r '.len' <<<"$s" 2>/dev/null)
+    if [ "$done" = true ] && [ "${len:-0}" -gt 0 ] && [ "$len" = "$last" ]; then save; return; fi
+    last="$len"
+  done
+  echo "ask-gemini: Deep Research is still running" >&2; exit 9
+}
+
 wait_answer() {
   local want s n done len last=-1 elapsed=0 started=false r
   want=$(cat "$ST/want")
@@ -412,7 +460,9 @@ attempt() {
     echo "ask-gemini: [$B] Gemini is signed out in this browser" >&2; exit 8
   fi
   has "$BOX" || die 2 "prompt box not found; Gemini's page may have changed"
+  if [ -n "$COLLECT" ]; then collect; return; fi
   [ -e "$ST/sent" ] || send
+  if $NO_WAIT; then start_research; return; fi
   wait_answer
   save
 }

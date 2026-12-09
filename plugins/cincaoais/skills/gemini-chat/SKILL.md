@@ -36,6 +36,8 @@ bash <skill-dir>/ask-gemini.sh <prompt-file> <out.md>                  # new cha
 bash <skill-dir>/ask-gemini.sh --task <prompt-file> <out.md>           # new chat in Task mode (Neon)
 bash <skill-dir>/ask-gemini.sh --chat <url> <prompt-file> <out.md>     # follow-up in the same chat
 bash <skill-dir>/ask-gemini.sh --deep <prompt-file> <out.md>           # Deep Research
+bash <skill-dir>/ask-gemini.sh --deep --no-wait <prompt-file> <out.md> # start Deep Research, print chat URL, exit
+bash <skill-dir>/ask-gemini.sh --collect <url> <prompt-file> <out.md>  # save a finished report, or exit 9
 bash <skill-dir>/agent-chrome.sh stop                                  # always last
 ```
 
@@ -65,7 +67,30 @@ bash <skill-dir>/agent-chrome.sh stop                                  # always 
 | 3 | Timed out, Gemini dropped the request, or no research plan appeared | Retry once in a new call with a longer timeout |
 | 5 | Error, refusal, or Gemini's internal reasoning instead of an answer | Reword, retry once in a new chat, then report it |
 | 6 | No usable browser: Orca and the agent Chrome both failed or are signed out | Report it; the user may need to sign in again |
+| 9 | `--collect` only: Deep Research is still running | Check again later, or leave it to `deep-watch.sh` |
 | 1, 4 | Tool or usage error, empty answer | Report the stderr line |
+
+## Deep Research without waiting
+
+A report can take much longer than the usual 4 minutes. To avoid holding a worker in one long call:
+
+1. `ask-gemini.sh --deep --no-wait <prompt-file> <out.md>` sends the prompt, clicks "Start research"
+   and prints `chat: <url>`. Nothing is saved yet.
+2. Start the watcher in its own Orca terminal, then go on with other work:
+   ```
+   orca terminal create --keep-open --title "deep-watch <topic>" --shell git-bash \
+     --command 'bash "<skill-dir>/deep-watch.sh" --chat <url> --prompt <prompt-file> --out <out.md> --to run:<run_id> --run <run_id>'
+   ```
+3. Every 5 minutes (`--every`) it runs `ask-gemini.sh --collect`, which only reads the chat and clicks
+   "Start research" if the plan is still waiting. It sends one high-priority Orca status message and
+   exits: "done", "failed", "needs a look" (error or refusal saved), or "not finished" after `--max`
+   (90 min by default). Each check is logged in `<out.md>.watch`; a restarted watcher that already
+   notified does nothing.
+4. On "done", read `<out.md>`. On "not finished", open the chat by hand: a failed research run looks
+   the same as one still running.
+
+The checks still open a Gemini tab. Avoid starting a watcher while a worker is mid-turn in the same
+Orca browser.
 
 ## Closing the signed-in Chrome
 
