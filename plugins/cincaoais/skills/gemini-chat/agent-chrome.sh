@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Start or stop the agent Chrome: a separate Chrome profile with a debugging port on 127.0.0.1,
-# open only while research runs. stop closes Chrome (gracefully, then by force), stops the
+# Start or stop the agent Chrome: the fallback browser for ask-gemini.sh when Orca's browser fails.
+# A separate Chrome profile with a debugging port on 127.0.0.1, open only while it is needed.
+# stop closes Chrome the way closing its window does, forces it only after 15s, stops the
 # chrome-devtools daemon, and exits 1 if any of their processes or the port remain.
 # Usage: agent-chrome.sh start | stop | status
 set -uo pipefail
@@ -17,8 +18,16 @@ case "${1:-}" in
     if ! up; then
       [ -x "$CHROME" ] || { echo "agent-chrome: Chrome not found at $CHROME" >&2; exit 1; }
       mkdir -p "$PROFILE"
+      # A forced stop leaves the profile marked as crashed, and Chrome then offers to restore old tabs.
+      PREFS="$PROFILE/Default/Preferences"
+      if [ -s "$PREFS" ] && jq -e . "$PREFS" >/dev/null 2>&1; then
+        jq -c '.profile.exit_type = "Normal" | .profile.exited_cleanly = true' "$PREFS" > "$PREFS.tmp" && mv "$PREFS.tmp" "$PREFS"
+      fi
       "$CHROME" --user-data-dir="$(cygpath -w "$PROFILE")" --remote-debugging-port="$PORT" \
-        --no-first-run --no-default-browser-check https://gemini.google.com/app >/dev/null 2>&1 &
+        --no-first-run --no-default-browser-check --hide-crash-restore-bubble \
+        --disable-backgrounding-occluded-windows --disable-renderer-backgrounding \
+        --disable-background-timer-throttling \
+        https://gemini.google.com/app >/dev/null 2>&1 &
       for _ in $(seq 1 30); do up && break; sleep 1; done
       up || { echo "agent-chrome: Chrome did not open port $PORT" >&2; exit 1; }
     fi
@@ -39,7 +48,7 @@ case "${1:-}" in
       }
       Get-Agent | Where-Object { $_.Name -eq "chrome.exe" -and $_.CommandLine -notmatch "--type=" } |
         ForEach-Object { taskkill /PID $_.ProcessId *> $null }
-      for ($i = 0; $i -lt 5 -and (Get-Agent); $i++) { Start-Sleep -Seconds 1 }
+      for ($i = 0; $i -lt 15 -and (Get-Agent | Where-Object { $_.Name -eq "chrome.exe" }); $i++) { Start-Sleep -Seconds 1 }
       Get-Agent | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
       Start-Sleep -Seconds 1
       Get-Agent | ForEach-Object { "$($_.ProcessId) $($_.Name)" }
