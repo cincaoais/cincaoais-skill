@@ -314,7 +314,8 @@ DEEP_STATE_JS='(() => JSON.stringify({
   n: 1,
   done: [...document.querySelectorAll("button")].some(e => /Share & Export/.test(e.innerText)) && !document.querySelector("button[aria-label*=Stop]"),
   len: (document.querySelector("#extended-response-message-content")?.innerText || "").length }))()'
-START_JS='(() => { const b = [...document.querySelectorAll("button")].find(e => /^Start research$/i.test(e.innerText.trim())); if (b) b.click(); return String(!!b); })()'
+# The "Start research" button stays in the chat, greyed out, after the research starts: skip it then.
+START_JS='(() => { const b = [...document.querySelectorAll("button")].find(e => /^Start research$/i.test(e.innerText.trim()) && !e.disabled && e.getAttribute("aria-disabled") !== "true"); if (b) b.click(); return String(!!b); })()'
 
 # --deep --no-wait: hand back the chat URL once the prompt is sent. The plan can take 10+ minutes to
 # show, so clicking "Start research" is left to --collect.
@@ -333,12 +334,13 @@ collect() {
   local i s r done len last=-1
   for i in $(seq 1 10); do
     sleep 3
-    jsv r "$START_JS"
-    if [ "$r" = true ]; then echo "ask-gemini: the research plan was still waiting; clicked Start research" >&2; exit 9; fi
     jsv s "$DEEP_STATE_JS"
     done=$(jq -r '.done' <<<"$s" 2>/dev/null); len=$(jq -r '.len' <<<"$s" 2>/dev/null)
     if [ "$done" = true ] && [ "${len:-0}" -gt 0 ] && [ "$len" = "$last" ]; then save; return; fi
     last="$len"
+    [ "$done" = true ] && continue   # finished: read again to confirm, never click
+    jsv r "$START_JS"
+    if [ "$r" = true ]; then echo "ask-gemini: the research plan was still waiting; clicked Start research" >&2; exit 9; fi
   done
   echo "ask-gemini: Deep Research is still running" >&2; exit 9
 }
