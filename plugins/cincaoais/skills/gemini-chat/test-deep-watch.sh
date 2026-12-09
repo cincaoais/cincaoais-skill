@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Tests deep-watch.sh against a fake ask-gemini.sh and a fake orca. No browser, no real messages.
-# Usage: bash test-deep-watch.sh
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -9,7 +7,6 @@ cp "$HERE/deep-watch.sh" "$T/skill/"
 echo "Summarise X." > "$T/p.txt"
 URL=https://gemini.google.com/app/abc123
 
-# Fake ask-gemini: exit codes come from $T/codes, one per call; code 0 writes the report.
 cat > "$T/skill/ask-gemini.sh" <<'EOF'
 codes="$FAKE_DIR/codes"; n=$(cat "$FAKE_DIR/calls" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$FAKE_DIR/calls"
 echo "$*" >> "$FAKE_DIR/args"
@@ -18,7 +15,6 @@ rc=$(sed -n "${n}p" "$codes"); rc="${rc:-9}"
 [ "$rc" = 0 ] || echo "ask-gemini: fake exit $rc" >&2
 exit "$rc"
 EOF
-# Fake orca: records each message; fails while $FAKE_DIR/orca_fail exists.
 cat > "$T/orca" <<'EOF'
 [ -e "$FAKE_DIR/orca_fail" ] && exit 1
 { echo "ARGS: $*"; cat; echo; echo "---"; } >> "$FAKE_DIR/sent"

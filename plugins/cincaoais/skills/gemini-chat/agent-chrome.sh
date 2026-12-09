@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Start or stop the agent Chrome: the fallback browser for ask-gemini.sh when Orca's browser fails.
-# A separate Chrome profile with a debugging port on 127.0.0.1, open only while it is needed.
-# stop closes Chrome the way closing its window does, forces it only after 15s, stops the
-# chrome-devtools daemon, and exits 1 if any of their processes or the port remain.
-# Usage: agent-chrome.sh start | stop | status
 set -uo pipefail
 
 PORT="${GEMINI_CHROME_PORT:-9222}"
@@ -36,7 +31,6 @@ case "${1:-}" in
     echo "agent Chrome running on 127.0.0.1:$PORT"
     ;;
   stop)
-    # Close the signed-in agent Chrome and its chrome-devtools daemon, then prove nothing is left.
     chrome-devtools stop >/dev/null 2>&1
     export AGENT_PROFILE="$(cygpath -w "$PROFILE")" AGENT_PORT="$PORT"
     LEFT=$(powershell -NoProfile -Command '

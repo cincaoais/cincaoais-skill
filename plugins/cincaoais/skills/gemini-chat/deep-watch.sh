@@ -1,20 +1,4 @@
 #!/usr/bin/env bash
-# Watch a running Gemini Deep Research chat and tell the coordinator through Orca when the report is
-# saved, failed, or still not done at the time limit. Run it in its own Orca terminal so it outlives
-# the worker that started the research.
-#
-# Usage: deep-watch.sh --chat <url> --prompt <file> --out <report.md> --to <recipient>
-#                      [--run <run_id>] [--every <s>] [--max <s>] [--skill <gemini-chat dir>]
-#   --to      orca message recipient: run:<id>, dispatch:<id> or a term_... handle
-#   --every   seconds between checks (default 300)
-#   --max     give up after this many seconds (default 5400)
-#   --skill   folder holding ask-gemini.sh (default: this script's folder)
-#
-# Needs `ask-gemini.sh --collect <chat-url> <prompt-file> <out.md>`: open the chat, send nothing, and
-#   exit 0 with the report saved, 9 while Deep Research is still running, or the usual codes
-#   (2 page changed, 3 research failed, 4 empty, 5 error/refusal saved, 6/7 no usable browser).
-# The state file <out>.watch records every check, so a restarted watcher does not notify twice.
-# Exit codes: 0 notified "done", 1 usage or notify failure, 3 notified "failed" or "gave up".
 set -uo pipefail
 
 ORCA="${ORCA_CLI_COMMAND:-orca}"
@@ -46,7 +30,6 @@ STATE="$OUT.watch"
 LOCK="$OUT.watch.lock"
 mkdir -p "$(dirname "$OUT")" || die 1 "cannot create $(dirname "$OUT")"
 
-# One watcher per report. A lock left by a dead watcher is taken over.
 if ! mkdir "$LOCK" 2>/dev/null; then
   old=$(cat "$LOCK/pid" 2>/dev/null)
   if [ -n "$old" ] && kill -0 "$old" 2>/dev/null; then die 1 "another watcher (pid $old) is watching $OUT"; fi
@@ -57,12 +40,11 @@ trap 'rm -rf "$LOCK"' EXIT
 
 log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*" | tee -a "$STATE"; }
 
-# A watcher that already notified does nothing on restart.
 if grep -q ' notified ' "$STATE" 2>/dev/null; then
   echo "deep-watch: already notified for $OUT (see $STATE)"; exit 0
 fi
 
-notify() {  # notify <status> <exit code> <detail>
+notify() {
   local body i
   body=$(printf 'Deep Research %s.\n\nReport: %s\nChat: %s\nWaited: %s min, %s checks\nDetail: %s\n' \
     "$1" "$OUT" "$CHAT" "$((ELAPSED / 60))" "$CHECKS" "$3")

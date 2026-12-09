@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Tests ask-gemini.sh argument checks and --collect against a fake orca browser. No Gemini, no Chrome.
-# The fake runs ask-gemini's real page scripts in node against a stub page described by page.json.
-# Usage: bash test-ask-gemini.sh   (needs node and jq)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -9,8 +6,6 @@ mkdir -p "$T/bin"
 echo "Summarise X." > "$T/p.txt"
 URL=https://gemini.google.com/app/abc123
 
-# Stub page. page.json: {"buttons": [{"text", "disabled", "ariaDisabled"}], "report": "...", "stop": false}
-# Every click() on a button appends its text to $FAKE_DIR/clicked, as a real click on it would be sent.
 cat > "$T/bin/page.js" <<'EOF'
 const fs = require("fs"), path = require("path");
 const dir = process.argv[2];
@@ -59,7 +54,6 @@ GREY='{"text": "Start research", "disabled": true, "ariaDisabled": true}'
 SHARE='{"text": "Share & Export"}'
 REPORT='Findings: the report body is long enough to count as an answer, with sources and conclusions.'
 
-# Argument checks: each exits 1 before any browser is opened.
 page '{}'
 for args in "--no-wait $T/p.txt $T/out.md" \
             "--collect https://example.com/x $T/p.txt $T/out.md" \

@@ -1,25 +1,4 @@
 #!/usr/bin/env bash
-# Ask Gemini chat one question and save the answer as Markdown.
-# Runs in Orca's built-in browser. When Orca fails on its own side 5 times (not running, browser error),
-# or its Gemini page is signed out, it falls back to the agent Chrome (agent-chrome.sh).
-# A prompt is never sent twice: once sent, a retry only reopens the chat and reads the answer.
-#
-# Usage: ask-gemini.sh [options] <prompt-file> <out.md> [timeout-seconds]
-#   --chat <url>     follow up in an existing chat; the chat keeps its mode
-#   --task           new chat in Task mode (Task has no thinking level and no Deep Research)
-#   --deep           Deep Research in a new chat (default timeout 3600s, else 600s)
-#   --no-wait        with --deep: print "chat: <url>" and exit 0 once the prompt is sent; --collect
-#                    (or deep-watch.sh) clicks "Start research" when the plan shows
-#   --collect <url>  read a Deep Research chat without typing: exit 0 with the report saved, or 9 while
-#                    it is still running (clicks "Start research" first if the plan is still waiting)
-#   --mode <m>       auto | hydrogen | neon   (new Chat-mode chats default to neon)
-#   --thinking <t>   low | medium | high      (new Chat-mode chats default to high)
-#   --backend <b>    orca | chrome: use only that browser
-# Prints the output path, then "chat: <url>" for follow-ups.
-# Exit codes: 0 ok, 1 usage or tool error, 2 a Gemini control was not found or did not respond,
-# 3 timed out, 4 empty answer, 5 Gemini replied with an error, refusal or its internal reasoning,
-# 6 no usable browser: Orca and the agent Chrome both failed or are signed out,
-# 9 (--collect only) Deep Research is still running.
 set -uo pipefail
 
 ORCA="${ORCA_CLI_COMMAND:-orca}"
@@ -37,7 +16,6 @@ SIGNED_IN='a[href*="accounts.google.com/SignOutOptions"]'
 MENU='[role="menu"]'
 
 die() { echo "ask-gemini: $2" >&2; exit "$1"; }
-# The browser itself failed (not Gemini's page): exit 7 so the caller retries or falls back.
 bfail() { echo "ask-gemini: [$B] $1" >&2; exit 7; }
 
 CHAT="" TASK=false DEEP=false NO_WAIT=false COLLECT="" MODE="" THINKING="" ONLY=""
@@ -92,15 +70,11 @@ on_exit() {
 }
 trap on_exit EXIT
 
-# ---------------------------------------------------------------- browser layer
-# Every page action goes through these functions. B is "orca" or "chrome", PAGE the page id.
-
-q() { jq -Rn --arg s "$1" '$s'; }   # a JavaScript string literal
+q() { jq -Rn --arg s "$1" '$s'; }
 EL='const el = s => s.startsWith("xpath=") ? document.evaluate(s.slice(6), document, null, 9, null).singleNodeValue : document.querySelector(s);'
 errmsg() { jq -r '(.error.code // "") + " " + (.error.message // "")' <<<"$1" 2>/dev/null || head -c 300 <<<"$1"; }
 orca_ok() { [ "$(jq -r '.ok' <<<"$1" 2>/dev/null)" = true ]; }
 
-# Evaluate a JavaScript expression and print its value as text; returns 1 when the browser failed.
 js_raw() {
   local o
   if [ "$B" = orca ]; then
@@ -114,7 +88,6 @@ js_raw() {
       | jq -r 'if type == "string" then . elif . == null then "" else tojson end'
   fi
 }
-# jsv VAR EXPR: like js_raw, but stores the value in VAR and ends this attempt on a browser failure.
 jsv() { local __o; __o=$(js_raw "$2") || bfail "$__o"; printf -v "$1" '%s' "$__o"; }
 
 has() { local r; jsv r "(() => { $EL return String(!!el($(q "$1"))); })()"; [ "$r" = true ]; }
@@ -138,7 +111,6 @@ close_page() {
   else chrome-devtools close_page "$PAGE" >/dev/null 2>&1; fi
 }
 
-# Click the element a CSS or xpath= selector names; returns 1 when it is not on the page.
 click() {
   has "$1" || return 1
   if [ "$B" = orca ]; then
@@ -149,7 +121,6 @@ click() {
   fi
 }
 
-# Press a key with real input events. Enter takes the expected page URL so it cannot land in another chat.
 key() {
   if [ "$B" = orca ]; then
     local o
@@ -198,8 +169,6 @@ open_picker() {
   sleep 1
   has "$MENU" || die 2 "model picker did not open"
 }
-
-# ---------------------------------------------------------------- Gemini steps
 
 setup_new_chat() {
   if has 'button[aria-label="Turn off temporary chat"]'; then
@@ -285,7 +254,6 @@ send() {
     [ -z "$t" ] || die 2 "could not clear old text from the prompt box"
   fi
   fill_box
-  # The box must hold exactly the prompt (whitespace aside): no old draft before or after it.
   jsv t "(() => { $EL const n = s => s.replace(/\\s+/g, ' ').trim(), b = n(el($(q "$BOX"))?.innerText || ''), p = n($(jq -Rs . < "$PROMPT_FILE"));
     return b === p || (b.startsWith(p.slice(0, 40)) && b.endsWith(p.slice(-40)) && Math.abs(b.length - p.length) < 20) ? 'ok' : 'box: ' + b.slice(0, 80); })()"
   [ "$t" = ok ] || die 2 "the prompt box does not hold the prompt ($t)"
@@ -293,7 +261,7 @@ send() {
   count before "$RESP"; echo "$((before + 1))" > "$ST/want"
   count nq "$QUERY"
   jsv u "location.href"
-  : > "$ST/sent"   # from here on, never send again
+  : > "$ST/sent"
   key Enter "$u"
   for i in $(seq 1 20); do
     sleep 1; count n "$QUERY"
@@ -329,7 +297,6 @@ print_chat_url() {
   echo "chat: $chat"
 }
 
-# --collect: one look at a running Deep Research chat. Never touches the prompt box.
 collect() {
   local i s r done len last=-1
   for i in $(seq 1 10); do
@@ -338,7 +305,7 @@ collect() {
     done=$(jq -r '.done' <<<"$s" 2>/dev/null); len=$(jq -r '.len' <<<"$s" 2>/dev/null)
     if [ "$done" = true ] && [ "${len:-0}" -gt 0 ] && [ "$len" = "$last" ]; then save; return; fi
     last="$len"
-    [ "$done" = true ] && continue   # finished: read again to confirm, never click
+    [ "$done" = true ] && continue
     jsv r "$START_JS"
     if [ "$r" = true ]; then echo "ask-gemini: the research plan was still waiting; clicked Start research" >&2; exit 9; fi
   done
@@ -440,7 +407,6 @@ exclude_run_folder() {
   grep -qxF '/.cincaoais/' "$ex" 2>/dev/null || echo '/.cincaoais/' >> "$ex"
 }
 
-# One try in one browser. Exits 7 when the browser failed, 8 when Gemini is signed out there.
 attempt() {
   B="$1"; PAGE=""
   trap close_page EXIT
@@ -461,8 +427,6 @@ attempt() {
   wait_answer
   save
 }
-
-# ---------------------------------------------------------------- main
 
 rc=6
 if [ "$ONLY" != chrome ]; then
