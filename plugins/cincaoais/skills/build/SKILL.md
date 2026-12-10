@@ -63,7 +63,7 @@ instead of fixing them yourself. Have a second worker recompute critical numbers
 
 ## 8. Clean up
 
-Invoke the `toilet` skill scoped to the files this build touched.
+Invoke the `toilet` skill at level `medium`, scoped to the files this build touched.
 
 ## 9. Report
 

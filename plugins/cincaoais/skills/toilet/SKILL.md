@@ -2,17 +2,32 @@
 name: toilet
 description: >
   Cleans a repo so agents read the code instead of stale prose. Old comments, specs, R&D results
-  and docs make agents trust outdated information. Use when the user types /toilet or asks to clean
-  up comments, docs, specs or slop. Scope is the path the user gives, else the whole repo.
+  and docs make agents trust outdated information. Four levels: low strips comments, medium also
+  deletes stale docs, high also turns agent instructions (CLAUDE.md, AGENTS.md, rules, skills) into
+  lints, tests and hooks, and max also runs a blinded eval to prove which remaining instructions
+  earn their context. Use when the user types /toilet or asks to clean up comments, docs, specs,
+  slop or agent instructions. Scope is the path the user gives, else the whole repo.
+argument-hint: "[low|medium|high|max] [path]"
 ---
 
 # Toilet
 
-Remove stale prose so the code is the only source of truth. Do not refactor, rename, or change behavior.
+Remove stale prose so the code is the only source of truth. Do not refactor, rename, or change what the product does. `high` and `max` add checks (types, lints, tests, hooks), never product behavior.
+
+## 0. Pick a level
+
+If the user or the calling skill named a level, use it. Otherwise ask with AskUserQuestion, one option per level:
+
+- `low`: comments and docstrings.
+- `medium`: also stale docs and Markdown.
+- `high`: also agent instructions turned into checks.
+- `max`: also a blinded eval of the instructions left, which takes many agent runs.
+
+Each level includes everything below it. A step marked with a level runs only at that level and above; unmarked steps run at every level. At `high` and `max`, create a branch `toilet-audit` before any edit, commit each step there separately, and never commit to the branch you started on.
 
 ## 1. Inventory first
 
-Show the user the full list before any edit: files to delete, Markdown files to shorten, files to strip comments from, and files left alone with the reason. Wait for the user's OK.
+Show the user the full list before any edit: files to delete, Markdown files to shorten, files to strip comments from, and files left alone with the reason. At `high` and `max`, read `${CLAUDE_SKILL_DIR}/agent-docs.md` first and add its inventory. Wait for the user's OK.
 
 ## 2. Strip comments and docstrings
 
@@ -22,6 +37,8 @@ Remove all comments and docstrings. Keep only:
 - License headers.
 - Comments about behavior of an outside system we cannot change (vendor, broker, platform, protocol), and only after checking the code still matches.
 
+A comment that states a rule (`do not remove`, `call X before Y`, `keep in sync with Z`) is an ENFORCEABLE claim. At `high` and `max`, leave it to step 7, which turns it into a check before deleting it. Below `high`, delete it and list it in the report as an unenforced rule.
+
 ## 3. Our own confusing code
 
 When a comment explains confusing code of our own, delete it and list the symbol as a refactor candidate (rename, extract, or type) in the report. Do not refactor.
@@ -30,30 +47,38 @@ When a comment explains confusing code of our own, delete it and list the symbol
 
 Use a parser or tokenizer, never regex; for Python use `tokenize` or `ast`. Never change string literals. If removing a docstring leaves an empty body, insert `pass` or `...`.
 
-## 5. Delete stale docs
+## 5. Delete stale docs (`medium`)
 
-Delete specs, plans, R&D results, notes and documentation folders.
+Delete specs, plans, R&D results, notes and documentation folders. At `high` and `max`, leave specs and architecture docs to step 7, which turns their enforceable rules into checks before deleting them.
 
-## 6. Shorten Markdown
+## 6. Shorten Markdown (`medium`)
 
-Shorten every remaining Markdown file, including CLAUDE.md and AGENTS.md, to a short plain explanation: what it is and how to run it. No history, no rationale.
+Shorten every remaining Markdown file to a short plain explanation: what it is and how to run it. No history, no rationale. Leave agent instruction files (CLAUDE.md, AGENTS.md, GEMINI.md, and files under `.claude/` and `.cursor/rules/`) to step 7; below `high`, list them as left alone.
 
-## 7. Leave runtime and legal files alone
+## 7. Agent instructions (`high`)
 
-Do not change files the code or tooling loads at runtime (configs, prompt or template files, skill files, fixtures, package metadata) or license and notice files such as THIRD_PARTY_NOTICES.md. List them instead.
+Follow `${CLAUDE_SKILL_DIR}/agent-docs.md`.
 
-## 8. Deslop
+## 8. Leave runtime and legal files alone
+
+Do not change files the code or tooling loads at runtime (configs, prompt or template files, skill files, fixtures, package metadata) or license and notice files such as THIRD_PARTY_NOTICES.md. List them instead. Step 7 brings agent instructions into scope, including skills the repo ships; prompt and template files the product loads at runtime stay off-limits at every level.
+
+## 9. Deslop
 
 If the `cursor-team-kit:deslop` skill is available, run it on the changed code to remove AI slop.
 
-## 9. Prove nothing broke
+## 10. Prove nothing broke
 
 Run the repo's tests, linter and build, and quote the output. If there are none, at least import or compile every changed file.
 
-## 10. Large repos
+## 11. Eval (`max`)
+
+Follow `${CLAUDE_SKILL_DIR}/eval.md`.
+
+## 12. Large repos
 
 For a large repo, split the work across Orca workers per the `orca-coordinator` skill, with pi for small bounded slices, one disjoint set of files per worker.
 
-## 11. Report
+## 13. Report
 
-Report counts deleted and shortened, kept comments with reason, refactor candidates, files left alone, and the test output.
+Report the level, counts deleted and shortened, kept comments with reason, unenforced rules, refactor candidates, files left alone, and the test output. At `high` and `max`, add bytes removed per file and the checks added; at `max`, add the eval report and the judgment calls left for the user.
