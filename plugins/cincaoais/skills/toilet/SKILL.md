@@ -8,6 +8,12 @@ description: >
   earn their context. Use when the user types /toilet or asks to clean up comments, docs, specs,
   slop or agent instructions. Scope is the path the user gives, else the whole repo.
 argument-hint: "[low|medium|high|max] [path]"
+hooks:
+  PreToolUse:
+    - matcher: "Bash|PowerShell"
+      hooks:
+        - type: command
+          command: 'bash "${CLAUDE_PLUGIN_ROOT}/skills/toilet/commit-guard.sh"'
 ---
 
 # Toilet
@@ -23,7 +29,7 @@ If the user or the calling skill named a level, use it. Otherwise ask with AskUs
 - `high`: also agent instructions turned into checks.
 - `max`: also a blinded eval of the instructions left, which takes many agent runs.
 
-Each level includes everything below it. A step marked with a level runs only at that level and above; unmarked steps run at every level. At `high` and `max`, create a branch `toilet-audit` before any edit, commit each step there separately, and never commit to the branch you started on.
+Each level includes everything below it. A step marked with a level runs only at that level and above; unmarked steps run at every level. At `high` and `max`, before any edit, create a branch `toilet-audit` and an empty file `.toilet/active` in the repo root, then commit each step on that branch separately.
 
 ## 1. Inventory first
 
@@ -81,4 +87,4 @@ For a large repo, split the work across Orca workers per the `orca-coordinator` 
 
 ## 13. Report
 
-Report the level, counts deleted and shortened, kept comments with reason, unenforced rules, refactor candidates, files left alone, and the test output. At `high` and `max`, add bytes removed per file and the checks added; at `max`, add the eval report and the judgment calls left for the user.
+At `high` and `max`, delete `.toilet/active` first. Report the level, counts deleted and shortened, kept comments with reason, unenforced rules, refactor candidates, files left alone, and the test output. At `high` and `max`, add bytes removed per file and the checks added; at `max`, add the eval report and the judgment calls left for the user.
