@@ -26,7 +26,6 @@ Run `agy models` once per run and use its ids; the ids below are Dec 2026 exampl
 | Gemini chat research | Per the `gemini-chat` skill's "Who runs it" table | |
 | Every review and audit | Neon reviewer: `--agent antigravity --model gemini-4-neon-high`; `-xhigh` for engine or risk code. Not `gemini-pro-orchestrator-neon`: its internal Neon-to-Hydrogen handoff spends tokens and loses context | `gemini-4-carbon-high`, then a pi reviewer with smaller scope |
 
-- Pass `--model <id>` on every Antigravity `worker-start`; its default may sit in the wrong bucket.
 - Unavailable, a missing id, or NOT_FOUND at `worker-start`: drop one step down the fallback. NOT_FOUND mid-run: section 6 first.
 - "Individual quota reached" is bucket-wide: skip that bucket and take the first fallback outside it, such as pi.
 - The Hydrogen builder fallback shares the reviewer's Gemini bucket; use it only when Sonnet and pi are both unavailable.
@@ -53,7 +52,7 @@ Antigravity takes larger slices, one clear deliverable each. Prefer many small w
 
 ## 4. Specs
 
-Write each spec to a file and pass it with `--spec-file`. Each spec says target, change, files owned and acceptance.
+Each spec says target, change, files owned and acceptance.
 
 ## 5. Plan gate
 
