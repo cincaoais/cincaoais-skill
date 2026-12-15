@@ -101,6 +101,7 @@ new report. Paste the report into a new chat and follow up there.
 | Fallback | pi | up to 5 turns, file-based: each turn read only the latest answer and the notes file, append to the notes file, then write the next question |
 | Last | Claude Code Sonnet subagent | only after the user says yes for this run |
 
+- One worker runs all topics, one after another. Parallel workers collide on the lock and exit 11.
 - A single question with no follow-up goes to pi.
 - Put the absolute paths of both scripts and of every prompt and output file in the worker's spec,
   with the Git Bash path and the final `agent-chrome.sh stop`; workers do not load this skill. The

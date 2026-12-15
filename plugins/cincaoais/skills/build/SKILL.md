@@ -33,7 +33,8 @@ Get enough evidence to choose an approach and state the acceptance criteria.
 
 ## 4. Plan and develop
 
-Make one ticket per deliverable and dispatch one builder per ticket, following orca-coordinator.
+Make one ticket per deliverable, with disjoint files per builder, and dispatch one builder per ticket,
+following orca-coordinator.
 
 ## 5. Review before verify
 
