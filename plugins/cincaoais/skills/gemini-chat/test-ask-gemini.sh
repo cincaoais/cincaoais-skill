@@ -74,12 +74,12 @@ printf '#!/bin/sh\necho "$*" >> "$FAKE_DIR/chrome_log"\nexit 1\n' > "$T/bin/chro
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/curl"
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/sleep"
 chmod +x "$T/bin/orca" "$T/bin/chrome-devtools" "$T/bin/curl" "$T/bin/sleep"
-export FAKE_DIR="$T" ORCA_CLI_COMMAND="$T/bin/orca" PATH="$T/bin:$PATH"
+export FAKE_DIR="$T" ORCA_CLI_COMMAND="$T/bin/orca" GEMINI_LOCK_DIR="$T/lock" PATH="$T/bin:$PATH"
 
 PASS=0 FAIL=0
 check() { if eval "$2"; then PASS=$((PASS + 1)); echo "ok   $1"; else FAIL=$((FAIL + 1)); echo "FAIL $1"; fi; }
 ask() { bash "$HERE/ask-gemini.sh" --backend orca "$@" > "$T/stdout" 2> "$T/stderr"; }
-page() { rm -f "$T/log" "$T/chrome_log" "$T/out.md" "$T/clicked" "$T/opened" "$T/box" "$T/sent" "$T/copied"; printf '%s' "$1" > "$T/page.json"; }
+page() { rm -f "$T/log" "$T/chrome_log" "$T/out.md" "$T/clicked" "$T/opened" "$T/box" "$T/sent" "$T/copied"; rm -rf "$T/lock"; printf '%s' "$1" > "$T/page.json"; }
 collect() { ask --collect "$URL" "$T/p.txt" "$T/out.md"; rc=$?; }
 
 START='{"text": "Start research"}'
@@ -146,6 +146,31 @@ done
 
 page '{}'; bash "$HERE/ask-gemini.sh" --deep "$T/p.txt" "$T/out.md" > "$T/stdout" 2> "$T/stderr"; rc=$?
 check "--deep uses the agent Chrome, never Orca" '[ ! -e "$T/log" ] && grep -q "new_page" "$T/chrome_log" && [ $rc = 6 ]'
+
+page "{\"turn\": \"$LONG\"}"; mkdir -p "$T/lock"; echo $$ > "$T/lock/pid"
+ask --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "live lock: --chat exits 11 and says another ask-gemini call is running" '[ $rc = 11 ] && grep -q "another ask-gemini call" "$T/stderr"'
+check "live lock: --chat opens nothing and types nothing" '[ ! -e "$T/log" ]'
+check "live lock: pid file still holds the live pid" '[ "$(cat "$T/lock/pid")" = "$$" ]'
+
+page "{\"reply\": \"$DONE_REPLY\", \"card\": \"idle\", \"report\": \"$REPORT\"}"; mkdir -p "$T/lock"; echo $$ > "$T/lock/pid"; collect
+check "live lock: --collect still runs (exit 0)" '[ $rc = 0 ] && grep -q "Findings:" "$T/out.md"'
+
+page "{\"turn\": \"$LONG\"}"
+sh -c 'exit 0' & dead=$!; wait "$dead"
+mkdir -p "$T/lock"; echo "$dead" > "$T/lock/pid"
+ask --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "stale lock with dead pid: --chat exits 0 and lock is gone" '[ $rc = 0 ] && [ ! -e "$T/lock" ]'
+
+page "{\"turn\": \"$LONG\"}"; mkdir -p "$T/lock"
+ask --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "stale lock with no pid file: --chat exits 0 and lock is gone" '[ $rc = 0 ] && [ ! -e "$T/lock" ]'
+
+page "{\"turn\": \"$LONG\"}"; ask --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "normal successful call releases the lock" '[ $rc = 0 ] && [ ! -e "$T/lock" ]'
+
+page "{\"turn\": \"I seem to be encountering an error. Can I try something else for you?\"}"; ask --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "error reply (exit 5) releases the lock" '[ $rc = 5 ] && [ ! -e "$T/lock" ]'
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

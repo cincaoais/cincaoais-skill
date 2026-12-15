@@ -49,8 +49,6 @@ bash <skill-dir>/agent-chrome.sh stop                                  # always 
   only reads the answer.
 - Save files under the run folder: `.cincaoais/<run>/gemini/<topic>/<turn>.md`. Without a run (a
   plain /gemini-chat request), use `.cincaoais/gemini/<YYYY-MM-DD>-<topic>/<turn>.md`.
-- Run one Gemini session at a time. Topics go one after another, never in parallel workers: Gemini
-  shares one unsent draft across all tabs.
 
 | Exit | Meaning | Do |
 |---|---|---|
@@ -61,6 +59,7 @@ bash <skill-dir>/agent-chrome.sh stop                                  # always 
 | 6 | No usable browser: Orca and the agent Chrome both failed or are signed out | Report it; the user may need to sign in again |
 | 9 | `--collect` only: Deep Research is still running | Check again later |
 | 10 | Deep Research ended without a report, or its plan was never started | Ask again with `--deep` in a new call, once |
+| 11 | Another ask-gemini call is using Gemini (Gemini shares one unsent draft across all tabs) | Run topics one after another; retry when it ends |
 | 1, 4 | Tool or usage error, empty answer | Report the stderr line |
 
 ## Deep Research

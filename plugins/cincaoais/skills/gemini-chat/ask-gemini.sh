@@ -68,11 +68,30 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ST="$(mktemp -d)"
 [ -z "$COLLECT" ] || echo "$COLLECT" > "$ST/chat_url"
 STARTED_CHROME=false
+LOCKED=false
+LOCK="${GEMINI_LOCK_DIR:-${TMPDIR:-/tmp}/ask-gemini.lock}"
 on_exit() {
+  if $LOCKED; then rm -rf "$LOCK"; fi
   rm -rf "$ST"
   if $STARTED_CHROME; then bash "$HERE/agent-chrome.sh" stop >/dev/null; fi
 }
 trap on_exit EXIT
+if [ -z "$COLLECT" ]; then
+  if ! mkdir "$LOCK" 2>/dev/null; then
+    lock_pid=$(cat "$LOCK/pid" 2>/dev/null)
+    [ -n "$lock_pid" ] || { sleep 1; lock_pid=$(cat "$LOCK/pid" 2>/dev/null); }
+    if [ -n "$lock_pid" ] && kill -0 "$lock_pid" 2>/dev/null; then
+      die 11 "another ask-gemini call (pid $lock_pid) is using Gemini; run Gemini calls one after another, and retry when it ends"
+    fi
+    rm -rf "$LOCK"
+    if ! mkdir "$LOCK" 2>/dev/null; then
+      lock_pid=$(cat "$LOCK/pid" 2>/dev/null)
+      die 11 "another ask-gemini call (pid $lock_pid) is using Gemini; run Gemini calls one after another, and retry when it ends"
+    fi
+  fi
+  LOCKED=true
+  echo $$ > "$LOCK/pid"
+fi
 
 q() { jq -Rn --arg s "$1" '$s'; }
 EL='const el = s => s.startsWith("xpath=") ? document.evaluate(s.slice(6), document, null, 9, null).singleNodeValue : document.querySelector(s);'
