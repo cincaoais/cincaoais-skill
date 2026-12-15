@@ -14,7 +14,7 @@ Gemini chat answers with live Google Search results. `ask-gemini.sh` drives Gemi
 browser, where the user is signed in. When Orca fails on its own side 5 times (not running, browser
 error) or its Gemini page is signed out, the script falls back to the agent Chrome, a separate Chrome
 profile (`~/.gemini-agent-chrome`) started by `agent-chrome.sh`. Deep Research always runs in the agent
-Chrome: in Orca's browser it never finished (0 of 5 runs), in Chrome it did (2 of 2).
+Chrome.
 
 Gemini is one research source next to the orca-coordinator research workers, never the only one. It is
 slow (25s to 4min per turn, sometimes stuck for minutes) and has usage limits; when it fails or runs
@@ -22,7 +22,7 @@ out, the research goes on without it.
 
 ## One-time setup
 
-- `jq` on PATH, and Orca running.
+- Orca running.
 - Sign in to Google in a Gemini tab of Orca's browser. Only the user can sign in.
 - For Deep Research and the fallback: `npm i -g chrome-devtools-mcp` (provides the `chrome-devtools` command), then run
   `agent-chrome.sh start` and ask the user to sign in to Google in the window it opens.
@@ -42,20 +42,13 @@ bash <skill-dir>/agent-chrome.sh stop                                  # always 
 ```
 
 - Each call prints the output path, then `chat: <url>`; pass that URL to `--chat` for the next turn.
-- New chats default to Chat mode, Neon, High thinking. Other choices: `--mode hydrogen` for quick
-  facts, `--thinking low|medium`, `--backend orca|chrome` to use only one browser. Gemini no longer
-  offers Carbon.
-- Task mode works through its steps with Google Search and shows them above the answer. It has no
-  thinking level and no Deep Research, and its chats always land in the user's Gemini history. In one
-  test it was faster than Chat Neon High and about as good; Chat Neon High kept closer to the question
-  and cited only primary sources. Use `--task` when the user asks for it.
-- Neon High takes 60-90s per turn. Deep Research is covered in its own section below.
+- Other choices: `--mode hydrogen` for quick facts, `--thinking low|medium`, `--backend orca|chrome`
+  to use only one browser.
+- Use `--task` only when the user asks for it. Task mode chats always land in the user's Gemini history.
 - A prompt is never sent twice. When the browser fails after sending, the script reopens the chat and
   only reads the answer.
 - Save files under the run folder: `.cincaoais/<run>/gemini/<topic>/<turn>.md`. Without a run (a
-  plain /gemini-chat request), use `.cincaoais/gemini/<YYYY-MM-DD>-<topic>/<turn>.md`. The script adds
-  `/.cincaoais/` to the repo's `.git/info/exclude`, so the folder stays out of git without touching
-  `.gitignore`.
+  plain /gemini-chat request), use `.cincaoais/gemini/<YYYY-MM-DD>-<topic>/<turn>.md`.
 - Run one Gemini session at a time. Topics go one after another, never in parallel workers: Gemini
   shares one unsent draft across all tabs.
 
@@ -72,31 +65,19 @@ bash <skill-dir>/agent-chrome.sh stop                                  # always 
 
 ## Deep Research
 
-`--deep` opens the agent Chrome, picks Hydrogen with High thinking (override with `--mode`/`--thinking`),
-sends the prompt, clicks "Start research" once the plan shows, and keeps its tab on the chat until the
-report is written. Plan it as one long call:
+`--deep` runs in the agent Chrome and waits for the report. Plan it as one long call:
 
 - The plan shows within 1 to 20 minutes; the report takes 8 to 60 minutes more. The default timeout is
   3600s; give the worker's own command timeout more than that.
 - Keep the tab open until the call ends. A research whose tab closed seconds after "Start research"
   never ran; whether closing the tab is what killed it is not proven, so do not test it on real work.
-- The script reads the finished report from the side panel that opens from the report card, and saves
-  the panel text and its links.
-- The reply after "Start research" varies ("I'm on it", "Great. While I'm researching", "OK, starting
-  now"). Only "I've completed your research" with a filled panel means done. A card whose panel holds
-  only the report title for 5 minutes means the research ended without a report: exit 10.
 - It uses the user's Deep Research allowance and makes Gemini email the user a copy of the report.
-- `--collect <url>` reads an existing Deep Research chat without typing or clicking "Start research":
-  0 with the report saved, 9 while it runs, 10 if it ended without a report or was never started.
 
 ## Closing the signed-in Chrome
 
 Deep Research and the fallback use the agent Chrome. It holds the user's Google sign-in and opens a debugging port
 on 127.0.0.1 that any program on this PC can use. It must not stay open after the work:
 
-- `ask-gemini.sh` starts the agent Chrome for `--deep` or a fallback when it is not running, and closes
-  it again when that call ends.
-- If something ran `agent-chrome.sh start` first, `ask-gemini.sh` leaves Chrome open for the next call.
 - Always finish with `agent-chrome.sh stop`, also after a failure. It closes Chrome the way closing its
   window does, forces it only after 15s, stops the chrome-devtools daemon, and exits 1 if any of their
   processes or the port remain. Report that failure; never leave it.

@@ -8,7 +8,7 @@ Keep working files in `.toilet/` and add that path to `.git/info/exclude`. Never
 
 1. Find every agent-facing text in scope: CLAUDE.md and CLAUDE.local.md at any depth, AGENTS.md, GEMINI.md, `.claude/rules/`, `.claude/skills/`, `.claude/commands/`, `.claude/agents/`, `.cursor/rules/`, `.cursorrules`, `.github/copilot-instructions.md`, REVIEW.md, skills the repo ships, every architecture, spec or ADR Markdown file, and code comments that state a rule (from step 2). Note user-level files (`~/.claude/CLAUDE.md`, `~/.claude/skills/`) and enabled plugins, but do not edit them.
 2. For each file record the path, bytes, approximate tokens (bytes / 4), and when it loads: always, on demand, path-scoped, or only when referenced.
-3. If available, run `claude -p "/skill-doctor"` and record each skill's usage and context cost.
+3. If available, run `MSYS_NO_PATHCONV=1 claude -p "/skill-doctor"` (without the prefix, Git Bash turns `/skill-doctor` into a file path) and record each skill's usage and context cost.
 4. Split every file into single claims and classify each:
    - RESTATES: repeats what code, types, config or file names already say. Delete it, unless it records why something non-obvious is so and the code does not.
    - ENFORCEABLE: could be a type, lint rule, compiler flag, test, CI step or Claude Code hook. Name the mechanism, convert it, then delete it.
