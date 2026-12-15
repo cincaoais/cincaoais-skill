@@ -38,7 +38,7 @@ bash <skill-dir>/ask-gemini.sh --task <prompt-file> <out.md>           # new cha
 bash <skill-dir>/ask-gemini.sh --chat <url> <prompt-file> <out.md>     # follow-up in the same chat
 bash <skill-dir>/ask-gemini.sh --deep <prompt-file> <out.md>           # Deep Research, waits for the report
 bash <skill-dir>/ask-gemini.sh --collect <url> <prompt-file> <out.md>  # save a finished report, or exit 9/10
-bash <skill-dir>/agent-chrome.sh stop                                  # always last
+bash <skill-dir>/agent-chrome.sh stop                                  # close the agent Chrome
 ```
 
 - Each call prints the output path, then `chat: <url>`; pass that URL to `--chat` for the next turn.
@@ -75,11 +75,7 @@ bash <skill-dir>/agent-chrome.sh stop                                  # always 
 ## Closing the signed-in Chrome
 
 Deep Research and the fallback use the agent Chrome. It holds the user's Google sign-in and opens a debugging port
-on 127.0.0.1 that any program on this PC can use. It must not stay open after the work:
-
-- Always finish with `agent-chrome.sh stop`, also after a failure. It closes Chrome the way closing its
-  window does, forces it only after 15s, stops the chrome-devtools daemon, and exits 1 if any of their
-  processes or the port remain. Report that failure; never leave it.
+on 127.0.0.1 that any program on this PC can use, so it must not stay open after the work.
 
 ## Research session (one topic)
 
