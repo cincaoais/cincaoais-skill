@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 input=$(cat)
+[ -e "${GEMINI_CHROME_PROFILE:-$HOME/.gemini-agent-chrome}/lockfile" ] || exit 0
 CHROME_SH="$(cd "$(dirname "$0")/.." && pwd)/skills/gemini-chat/agent-chrome.sh"
 status=$(bash "$CHROME_SH" status 2>/dev/null) || exit 0
 if grep -Eq '"stop_hook_active"[[:space:]]*:[[:space:]]*true' <<<"$input"; then

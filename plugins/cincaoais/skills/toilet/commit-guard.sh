@@ -4,11 +4,44 @@ input=$(cat)
 case "$input" in *commit*) ;; *) exit 0 ;; esac
 cmd=$(jq -r '.tool_input.command // ""' <<<"$input" 2>/dev/null) || cmd="$input"
 dir=$(jq -r '.cwd // ""' <<<"$input" 2>/dev/null)
-[ -n "$dir" ] && [ -d "$dir" ] || dir=.
-grep -Eq '(^|[^[:alnum:]_-])git([[:space:]][^;&|]*)?[[:space:]]commit([[:space:]]|$)' <<<"$cmd" || exit 0
-root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || exit 0
-[ -e "$root/.toilet/active" ] || exit 0
-branch=$(git -C "$root" branch --show-current 2>/dev/null)
-[ "$branch" = toilet-audit ] && exit 0
-echo "A toilet run at high or max is active ($root/.toilet/active exists), so commits go only on branch toilet-audit, never on '${branch:-a detached HEAD}'. Run 'git switch toilet-audit' (or 'git switch -c toilet-audit' if it does not exist yet), then commit. Toilet step 13 deletes .toilet/active when the run ends." >&2
+[ -n "$dir" ] && [ -d "$dir" ] || dir=$PWD
+SEGMENTS="$(cd "$(dirname "$0")/../../hooks" && pwd)/segments.awk"
+resolve() {
+  local t="${2//$'\001'/ }"
+  case "$t" in "~"*) t="$HOME${t#\~}" ;; esac
+  case "$t" in /*|[A-Za-z]:*) printf '%s' "$t" ;; *) printf '%s/%s' "$1" "$t" ;; esac
+}
+problems=""
+check() {
+  local root branch
+  root=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 0
+  [ -e "$root/.toilet/active" ] || return 0
+  branch=$(git -C "$root" branch --show-current 2>/dev/null)
+  [ "$branch" = toilet-audit ] && return 0
+  problems+="A toilet run at high or max is active ($root/.toilet/active exists), so commits go only on branch toilet-audit, never on '${branch:-a detached HEAD}'. Run 'git switch toilet-audit' (or 'git switch -c toilet-audit' if it does not exist yet), then commit. Toilet step 13 deletes .toilet/active when the run ends; if no toilet run is going on, the marker is stale, so delete it."$'\n'
+}
+while IFS= read -r line; do
+  read -ra w <<<"$line"
+  n=${#w[@]}
+  [ "$n" -gt 0 ] || continue
+  case "${w[0]##*[/\\]}" in
+    cd|pushd|Set-Location|sl) dir=$(resolve "$dir" "${w[1]:-$HOME}"); continue ;;
+    git|git.exe) ;;
+    *) continue ;;
+  esac
+  gdir=$dir k=1
+  while [ "$k" -lt "$n" ]; do
+    case "${w[k]}" in
+      -C) gdir=$(resolve "$gdir" "${w[k+1]:-.}"); k=$((k + 2)) ;;
+      -c) k=$((k + 2)) ;;
+      -*) k=$((k + 1)) ;;
+      *) break ;;
+    esac
+  done
+  [ "${w[k]:-}" = commit ] || continue
+  case " ${w[*]:k} " in *" --help "*|*" -h "*) continue ;; esac
+  check "$gdir"
+done < <(printf '%s' "$cmd" | awk -f "$SEGMENTS")
+[ -z "$problems" ] && exit 0
+printf '%s' "$problems" | sort -u >&2
 exit 2
