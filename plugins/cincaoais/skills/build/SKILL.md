@@ -51,10 +51,22 @@ output and disjoint files. Start the next wave as workers return.
 ## 6. Review before verify
 
 Give one reviewer to every deliverable that changes code or numbers. Write a patch file from
-`git diff HEAD` plus the untracked files. The reviewer runs every acceptance command and writes a
-repro for each suspicion. The review file starts `Verdict: PASS` or `Verdict: FAIL`, has a `Commands
-run` section, and lists findings with severity, file:line and evidence. FAIL goes back to the builder
-as a fix task, and a fresh reviewer checks the fix. At most two fix rounds, then report to the user.
+`git diff HEAD` plus the untracked files.
+
+1. Pre-checks: pi workers run every acceptance command and save each output to a file.
+2. Review: a Neon reviewer reads the patch and those outputs. When it needs more evidence, it does
+   not run the work or dispatch workers itself. It sends `ask` with a `Requested checks` list, then
+   ends its turn. Each item gives the target (file:line or command), what to run or check, the
+   suspicion it tests, the evidence that would settle it, and a suggested worker: pi by default,
+   Hydrogen only when the check needs judgement.
+3. Dispatch: Claude Code turns each item into a spec, dispatches the workers, and replies to the
+   `ask` with the output paths. Orca wakes the reviewer with its context intact.
+4. Verdict: the review file starts `Verdict: PASS` or `Verdict: FAIL`, has a `Commands run`
+   section, and lists findings with severity, file:line and evidence.
+
+At most two rounds of requested checks, with at most five items each; after that the reviewer gives
+its verdict on the evidence it has. FAIL goes back to the builder as a fix task, and a fresh reviewer
+checks the fix. At most two fix rounds, then report to the user.
 
 ## 7. Verify, never trust
 

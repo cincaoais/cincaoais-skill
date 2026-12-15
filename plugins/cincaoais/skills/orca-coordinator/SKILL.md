@@ -26,7 +26,7 @@ Run `agy models` once per run and use its ids; the ids below are Dec 2026 exampl
 | Code changes, tricky logic, risk or execution code | Sonnet builder: `--agent antigravity --model <sonnet-id>` (`-high` for tricky code) | pi, split per section 3; then `gemini-4-hydrogen-high` |
 | Small bounded tasks within section 3: scouts, digests, mapper cards, frame checks, test runs | pi builder: `--agent pi` | Sonnet, then `gemini-4-hydrogen-high` |
 | Gemini chat research session (multi-turn, per the gemini-chat skill) | Antigravity `gemini-4-hydrogen-medium`; `gemini-4-neon-high` for hard topics | pi, file-based, at most 5 turns; then a Claude Code Sonnet subagent only after the user says yes |
-| Every review and audit | Neon reviewer: `--agent antigravity --model gemini-pro-orchestrator-neon` (Neon plans, Hydrogen executes); `gemini-4-neon-high` / `-xhigh` for engine or risk code | `gemini-4-carbon-high`, then a pi reviewer with smaller scope |
+| Every review and audit | Neon reviewer: `--agent antigravity --model gemini-4-neon-high`; `-xhigh` for engine or risk code. Not `gemini-pro-orchestrator-neon`: its internal Neon-to-Hydrogen handoff spends tokens and loses context | `gemini-4-carbon-high`, then a pi reviewer with smaller scope |
 
 - Pass `--model <id>` on every Antigravity `worker-start`; its default may sit in the wrong bucket.
 - Unavailable, a missing id, or NOT_FOUND at `worker-start`: drop one step down the fallback. NOT_FOUND mid-run: section 6 first.
@@ -34,7 +34,8 @@ Run `agy models` once per run and use its ids; the ids below are Dec 2026 exampl
 - The Hydrogen builder fallback shares the reviewer's Gemini bucket; use it only when Sonnet and pi are both unavailable.
 - Retry once per step; never loop.
 - Never use a Claude reviewer. If every non-Claude reviewer is out, use a pi reviewer with smaller scope (one file or diff hunk each) and say the review was weaker.
-- For a wide review, split it by file or diff section: orchestrator-Neon reviewers on risky sections, pi reviewers on small bounded sections, in parallel.
+- For a wide review, split it by file or diff section: Neon reviewers on risky sections, pi reviewers on small bounded sections, in parallel.
+- Only Claude Code dispatches workers. A reviewer that needs more evidence sends its requested checks with `ask`; Claude Code dispatches them and replies with the output paths (the `build` skill has the steps).
 - The user's latest word on availability wins. "Antigravity ran out" means none; "no pi for now" means skip every pi step; if nothing is left, report the task blocked.
 - When unsure a task is small enough for pi, give it to Sonnet.
 
