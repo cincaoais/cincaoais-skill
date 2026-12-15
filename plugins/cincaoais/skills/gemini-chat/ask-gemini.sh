@@ -58,8 +58,6 @@ if [ -z "$CHAT" ] && ! $DEEP; then
   [ -n "$MODE" ] || MODE=neon
   $TASK || [ -n "$THINKING" ] || THINKING=high
 fi
-# Deep Research never finished in Orca's browser (0 of 5 on 2026-12-09) and finished in Chrome
-# (2 of 2), both on Hydrogen with High thinking.
 if $DEEP && [ -z "$COLLECT" ]; then
   [ -n "$MODE" ] || MODE=hydrogen
   [ -n "$THINKING" ] || THINKING=high
@@ -240,7 +238,6 @@ note_chat_url() {
 send() {
   local n prev=-1 i t u nq before
   if [ -n "$CHAT" ]; then
-    # Wait until the earlier turns have loaded, so the new answer is counted correctly.
     for i in $(seq 1 30); do
       sleep 1; count n "$RESP"
       [ "$n" -gt 0 ] && [ "$n" = "$prev" ] && break
@@ -304,7 +301,6 @@ WAITING_JS='String([...document.querySelectorAll("button")].some(e => /^Start re
 GEMINI_ERROR='encountering an error|encountered an error|hard time fulfilling|something went wrong|can.t help with that'
 EMPTY_AFTER=300
 
-# A short error reply with no report card: Gemini refused or failed before the research began.
 deep_error() {
   local reply rlen; reply=$(jq -r '.reply // ""' <<<"$1" 2>/dev/null); rlen=$(jq -r '.rlen // 0' <<<"$1" 2>/dev/null)
   [ -n "$reply" ] && [ "$rlen" -lt 300 ] && grep -qiE "$GEMINI_ERROR" <<<"$reply" \
@@ -368,6 +364,29 @@ wait_answer() {
 }
 
 ICONS='thumb_up|thumb_down|content_copy|more_horiz|refresh|share|edit|volume_up|check_circle|check_small|keyboard_arrow_(up|down|right)'
+# Gemini's "Copy response" button writes the answer as Markdown; innerText flattens tables.
+COPY_JS='(() => {
+  window.__askGeminiCopy = "";
+  const c = navigator.clipboard;
+  c.writeText = async t => { window.__askGeminiCopy = String(t); };
+  c.write = async items => { for (const it of items) if (it.types.includes("text/plain")) window.__askGeminiCopy = await (await it.getType("text/plain")).text(); };
+  const b = [...document.querySelectorAll("section[data-test-id=model-response]")].pop()?.querySelector("button[aria-label=\"Copy response\"]");
+  if (!b) return "no copy button";
+  b.click();
+  return "clicked";
+})()'
+
+copied_answer() {
+  local r i
+  jsv r "$COPY_JS"
+  [ "$r" = clicked ] || return 1
+  for i in 1 2 3 4 5; do
+    jsv r 'window.__askGeminiCopy || ""'
+    [ -n "$r" ] && { printf -v "$1" '%s' "$r"; return 0; }
+    sleep 1
+  done
+  return 1
+}
 
 save() {
   local answer sources chat
@@ -375,9 +394,12 @@ save() {
     jsv answer 'document.querySelector("[data-testid=side-panel-deep-research-content]")?.innerText || ""'
     jsv sources '[...new Set([...(document.querySelector("[data-testid=side-panel-deep-research-content]")?.querySelectorAll("a[href^=http]") || [])].map(a => a.href).filter(h => !/google\.com$/.test(new URL(h).hostname)))].map(h => "- " + h).join("\n")'
   else
-    jsv answer '([...document.querySelectorAll("section[data-test-id=model-response]")].pop()?.innerText || "").replace(/^Gemini said\s*/, "")'
+    if ! copied_answer answer; then
+      echo "ask-gemini: [$B] Copy response gave no Markdown; saving the page text instead (tables lose their layout)" >&2
+      jsv answer '([...document.querySelectorAll("section[data-test-id=model-response]")].pop()?.innerText || "").replace(/^Gemini said\s*/, "")'
+      answer=$(grep -vxE "[[:space:]]*($ICONS)[[:space:]]*" <<<"$answer")
+    fi
     jsv sources '(() => { const r = [...document.querySelectorAll("section[data-test-id=model-response]")].pop(); if (!r) return ""; return [...new Set([...r.querySelectorAll("a[href^=http]")].map(a => a.href).filter(h => !/google\.com$/.test(new URL(h).hostname)))].map(h => "- " + h).join("\n"); })()'
-    answer=$(grep -vxE "[[:space:]]*($ICONS)[[:space:]]*" <<<"$answer")
   fi
   [ -n "$answer" ] || die 4 "answer was empty"
   chat=$(cat "$ST/chat_url" 2>/dev/null); [ -n "$chat" ] || jsv chat "location.href"
@@ -409,7 +431,7 @@ save() {
   echo "$OUT"
   echo "chat: $chat"
 
-  if [ "${#answer}" -lt 200 ] && grep -qiE "encountered an error|hard time fulfilling|try again|can't help with that" <<<"$answer"; then
+  if [ "${#answer}" -lt 200 ] && grep -qiE "$GEMINI_ERROR|try again" <<<"$answer"; then
     die 5 "Gemini replied with an error or refusal (saved to $OUT); reword as a fuller question and retry once"
   fi
   if grep -q '^Thinking Process:' <<<"$answer"; then
@@ -417,8 +439,6 @@ save() {
   fi
 }
 
-# Keep the run folder out of git without touching the repo's .gitignore: .git/info/exclude is
-# local to this clone and shared by its worktrees.
 exclude_run_folder() {
   local dir prefix ex
   dir="$(cd "$(dirname "$OUT")" && pwd)"

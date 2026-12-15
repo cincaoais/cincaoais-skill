@@ -29,12 +29,29 @@ const body = () => page.report === undefined || !fs.existsSync(path.join(dir, "o
   querySelector: s => s === "[data-testid=deep-research-report-title]" ? { innerText: title } : null,
   querySelectorAll: s => s.startsWith("a[href") ? (page.links || []).map(href => ({ href })) : [],
 };
-const resp = page.reply === undefined ? [] : [{ innerText: page.reply, querySelector: s => s === "[data-test-id=canvas-artifact-card]" ? card : null }];
+let resp = page.reply === undefined ? [] : [{ innerText: page.reply, querySelector: s => s === "[data-test-id=canvas-artifact-card]" ? card : null }];
+const unq = s => s.replace(/"/g, "");
+const read = f => fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : "";
+const sent = fs.existsSync(path.join(dir, "sent"));
+Object.defineProperty(globalThis, "navigator", { value: { clipboard: {} }, configurable: true, writable: true });
+global.window = {
+  get __askGeminiCopy() { return read("copied"); },
+  set __askGeminiCopy(v) { fs.writeFileSync(path.join(dir, "copied"), v); },
+};
+const copyButton = { click: () => { if (page.markdown !== undefined) navigator.clipboard.writeText(page.markdown); } };
+const turn = text => ({ innerText: text, querySelectorAll: () => [],
+  querySelector: s => unq(s) === "button[aria-label=Copy response]" ? copyButton : null });
+let queries = [];
+if (page.turn !== undefined) {
+  resp = [turn("Earlier answer.")].concat(sent ? [turn(page.turn)] : []);
+  queries = [{}].concat(sent ? [{}] : []);
+}
 global.location = { href: "https://gemini.google.com/app/abc123" };
 global.document = {
   querySelector: s => s === "[data-testid=side-panel-deep-research-content]" ? body()
-    : /contenteditable|SignOutOptions/.test(s) ? {} : null,
-  querySelectorAll: s => s === "button" ? buttons : s === "section[data-test-id=model-response]" ? resp : [],
+    : /contenteditable/.test(s) ? { innerText: read("box") } : /SignOutOptions/.test(s) ? {} : null,
+  querySelectorAll: s => unq(s) === "button" ? buttons : unq(s) === "section[data-test-id=model-response]" ? resp
+    : unq(s) === "section[data-test-id=user-query]" ? queries : [],
   evaluate: () => ({ singleNodeValue: null }),
 };
 try { console.log(JSON.stringify({ ok: true, result: { result: eval(expr) } })); }
@@ -47,6 +64,9 @@ case "$1" in
   eval) while [ "$1" != --expression ]; do shift; done
         printf '%s' "$2" > "$FAKE_DIR/expr"
         node "$FAKE_DIR/bin/page.js" "$FAKE_DIR" ;;
+  fill) cat > "$FAKE_DIR/box"; echo "TYPED: $*" >> "$FAKE_DIR/log"; echo '{"ok": true, "result": {}}' ;;
+  keypress) case "$*" in *Enter*) : > "$FAKE_DIR/sent" ;; esac
+            echo "TYPED: $*" >> "$FAKE_DIR/log"; echo '{"ok": true, "result": {}}' ;;
   *) echo "TYPED: $*" >> "$FAKE_DIR/log"; echo '{"ok": true, "result": {}}' ;;
 esac
 EOF
@@ -59,7 +79,7 @@ export FAKE_DIR="$T" ORCA_CLI_COMMAND="$T/bin/orca" PATH="$T/bin:$PATH"
 PASS=0 FAIL=0
 check() { if eval "$2"; then PASS=$((PASS + 1)); echo "ok   $1"; else FAIL=$((FAIL + 1)); echo "FAIL $1"; fi; }
 ask() { bash "$HERE/ask-gemini.sh" --backend orca "$@" > "$T/stdout" 2> "$T/stderr"; }
-page() { rm -f "$T/log" "$T/chrome_log" "$T/out.md" "$T/clicked" "$T/opened"; printf '%s' "$1" > "$T/page.json"; }
+page() { rm -f "$T/log" "$T/chrome_log" "$T/out.md" "$T/clicked" "$T/opened" "$T/box" "$T/sent" "$T/copied"; printf '%s' "$1" > "$T/page.json"; }
 collect() { ask --collect "$URL" "$T/p.txt" "$T/out.md"; rc=$?; }
 
 START='{"text": "Start research"}'
@@ -108,6 +128,21 @@ check "plan never started: exit 10, Start research not clicked" '[ $rc = 10 ] &&
 
 page '{"reply": "I seem to be encountering an error. Can I try something else for you?"}'; collect
 check "error reply before any plan: exit 5" '[ $rc = 5 ] && grep -q "encountering an error" "$T/stderr"'
+
+LONG=$(printf 'Electron 45.7.0 is the latest stable release. %.0s' 1 2 3 4 5)
+page "{\"turn\": \"$LONG\"}"; ask --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "no Markdown from Copy response: falls back to page text and says so" '[ $rc = 0 ] && grep -q "Electron 45.7.0" "$T/out.md" && grep -q "Copy response gave no Markdown" "$T/stderr"'
+
+MD=$(printf '| Field | Value |\n|---|---|\n| **Latest** | `45.7.0` |\n\n%s' "$LONG")
+page "$(jq -n --arg t "flattened $LONG" --arg m "$MD" '{turn: $t, markdown: $m}')"; ask --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "Copy response Markdown is saved, tables intact" '[ $rc = 0 ] && grep -qxF "|---|---|" "$T/out.md" && grep -qF "| **Latest** | \`45.7.0\` |" "$T/out.md" && ! grep -q flattened "$T/out.md" && ! grep -q "Copy response gave" "$T/stderr"'
+
+for reply in "I seem to be encountering an error. Can I try something else for you?" \
+             "I'm having a hard time fulfilling your request. Can I help you with something else instead?" \
+             "Something went wrong. Please try again."; do
+  page "{\"turn\": \"$reply\"}"; ask --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+  check "chat error reply \"${reply:0:40}...\": exit 5" '[ $rc = 5 ] && grep -q "error or refusal" "$T/stderr"'
+done
 
 page '{}'; bash "$HERE/ask-gemini.sh" --deep "$T/p.txt" "$T/out.md" > "$T/stdout" 2> "$T/stderr"; rc=$?
 check "--deep uses the agent Chrome, never Orca" '[ ! -e "$T/log" ] && grep -q "new_page" "$T/chrome_log" && [ $rc = 6 ]'
