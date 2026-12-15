@@ -71,16 +71,16 @@ STARTED_CHROME=false
 LOCKED=false
 LOCK="${GEMINI_LOCK_DIR:-${TMPDIR:-/tmp}/ask-gemini.lock}"
 on_exit() {
-  if $LOCKED; then rm -rf "$LOCK"; fi
   rm -rf "$ST"
   if $STARTED_CHROME; then bash "$HERE/agent-chrome.sh" stop >/dev/null; fi
+  if $LOCKED && [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ]; then rm -rf "$LOCK"; fi
 }
 trap on_exit EXIT
 if [ -z "$COLLECT" ]; then
   if ! mkdir "$LOCK" 2>/dev/null; then
     lock_pid=$(cat "$LOCK/pid" 2>/dev/null)
     [ -n "$lock_pid" ] || { sleep 1; lock_pid=$(cat "$LOCK/pid" 2>/dev/null); }
-    if [ -n "$lock_pid" ] && kill -0 "$lock_pid" 2>/dev/null; then
+    if [[ "$lock_pid" =~ ^[1-9][0-9]*$ ]] && kill -0 "$lock_pid" 2>/dev/null; then
       die 11 "another ask-gemini call (pid $lock_pid) is using Gemini; run Gemini calls one after another, and retry when it ends"
     fi
     rm -rf "$LOCK"
