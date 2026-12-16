@@ -166,6 +166,15 @@ page "{\"turn\": \"$LONG\"}"; mkdir -p "$T/lock"
 ask --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
 check "stale lock with no pid file: --chat exits 0 and lock is gone" '[ $rc = 0 ] && [ ! -e "$T/lock" ]'
 
+page "{\"turn\": \"$LONG\"}"; mkdir -p "$T/lock" "$T/lock.reap"; echo "$dead" > "$T/lock/pid"
+ask --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "stale lock while another call takes it over: --chat exits 11 and leaves both locks" '[ $rc = 11 ] && [ "$(cat "$T/lock/pid")" = "$dead" ] && [ -d "$T/lock.reap" ]'
+rmdir "$T/lock.reap"
+
+page "{\"turn\": \"$LONG\"}"; mkdir -p "$T/lock" "$T/lock.reap"; echo "$dead" > "$T/lock/pid"; touch -d "10 minutes ago" "$T/lock.reap"
+ask --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "takeover lock left by a crash 10 minutes ago: --chat exits 0 and both locks are gone" '[ $rc = 0 ] && [ ! -e "$T/lock" ] && [ ! -e "$T/lock.reap" ]'
+
 page "{\"turn\": \"$LONG\"}"; ask --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
 check "normal successful call releases the lock" '[ $rc = 0 ] && [ ! -e "$T/lock" ]'
 

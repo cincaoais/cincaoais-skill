@@ -69,28 +69,32 @@ ST="$(mktemp -d)"
 [ -z "$COLLECT" ] || echo "$COLLECT" > "$ST/chat_url"
 STARTED_CHROME=false
 LOCKED=false
+REAPING=false
 LOCK="${GEMINI_LOCK_DIR:-${TMPDIR:-/tmp}/ask-gemini.lock}"
 on_exit() {
   rm -rf "$ST"
   if $STARTED_CHROME; then bash "$HERE/agent-chrome.sh" stop >/dev/null; fi
   if $LOCKED && [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ]; then rm -rf "$LOCK"; fi
+  if $REAPING; then rmdir "$LOCK.reap" 2>/dev/null; fi
 }
 trap on_exit EXIT
-if [ -z "$COLLECT" ]; then
-  if ! mkdir "$LOCK" 2>/dev/null; then
-    lock_pid=$(cat "$LOCK/pid" 2>/dev/null)
-    [ -n "$lock_pid" ] || { sleep 1; lock_pid=$(cat "$LOCK/pid" 2>/dev/null); }
-    if [[ "$lock_pid" =~ ^[1-9][0-9]*$ ]] && kill -0 "$lock_pid" 2>/dev/null; then
-      die 11 "another ask-gemini call (pid $lock_pid) is using Gemini; run Gemini calls one after another, and retry when it ends"
-    fi
-    rm -rf "$LOCK"
-    if ! mkdir "$LOCK" 2>/dev/null; then
-      lock_pid=$(cat "$LOCK/pid" 2>/dev/null)
-      die 11 "another ask-gemini call (pid $lock_pid) is using Gemini; run Gemini calls one after another, and retry when it ends"
-    fi
-  fi
-  LOCKED=true
-  echo $$ > "$LOCK/pid"
+take_lock() { mkdir "$LOCK" 2>/dev/null && LOCKED=true && echo $$ > "$LOCK/pid"; }
+lock_alive() {
+  lock_pid=$(cat "$LOCK/pid" 2>/dev/null)
+  [ -n "$lock_pid" ] || { sleep 1; lock_pid=$(cat "$LOCK/pid" 2>/dev/null); }
+  [[ "$lock_pid" =~ ^[1-9][0-9]*$ ]] && kill -0 "$lock_pid" 2>/dev/null
+}
+busy() { die 11 "another ask-gemini call is using Gemini (lock $LOCK); run Gemini calls one after another, and retry when it ends"; }
+if [ -z "$COLLECT" ] && ! take_lock; then
+  lock_alive && busy
+  [ -z "$(find "$LOCK.reap" -maxdepth 0 -mmin +2 2>/dev/null)" ] || rmdir "$LOCK.reap" 2>/dev/null
+  mkdir "$LOCK.reap" 2>/dev/null || busy
+  REAPING=true
+  lock_alive && busy
+  rm -rf "$LOCK"
+  take_lock || busy
+  rmdir "$LOCK.reap"
+  REAPING=false
 fi
 
 q() { jq -Rn --arg s "$1" '$s'; }
