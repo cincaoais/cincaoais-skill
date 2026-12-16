@@ -29,7 +29,20 @@ If the user or the calling skill named a level, use it. Otherwise ask with AskUs
 - `high`: also agent instructions turned into checks.
 - `max`: also a blinded eval of the instructions left, which takes many agent runs.
 
-Each level includes everything below it. A step marked with a level runs only at that level and above; unmarked steps run at every level. At `high` and `max`, before any edit, write the current branch name to `.toilet/active` in the repo root (`mkdir -p .toilet && git branch --show-current > .toilet/active`), then create the branch `toilet-audit` and commit each step on it separately. If `.toilet/active` already exists, an earlier run stopped before step 13: tell the user, delete it, and start over.
+Each level includes everything below it. A step marked with a level runs only at that level and above; unmarked steps run at every level.
+
+Before any edit, in the repo root, snapshot what step 13 cleans back to and make one temp root outside the repo. Every temporary directory the run needs goes under that root.
+
+```bash
+mkdir -p .toilet
+ex=$(git rev-parse --git-path info/exclude); grep -qxF .toilet/ "$ex" || echo .toilet/ >> "$ex"
+git status --porcelain --ignored > .toilet/before.txt
+mktemp -d > .toilet/tmp-root
+```
+
+At `high` and `max`, also write the current branch name to `.toilet/active` (`git branch --show-current > .toilet/active`), then create the branch `toilet-audit` and commit each step on it separately.
+
+If `.toilet/` already exists, an earlier run stopped before step 13. Tell the user, run step 13's cleanup from that run's files but ask before deleting anything, because the user may have added files since, then start over.
 
 ## 1. Inventory first
 
@@ -83,8 +96,17 @@ Follow `${CLAUDE_SKILL_DIR}/eval.md`.
 
 ## 12. Large repos
 
-For a large repo, split the work across Orca workers per the `orca-coordinator` skill, with pi for small bounded slices, one disjoint set of files per worker. Workers commit on their own branches, never on the branch the run started from; merge each into `toilet-audit`.
+For a large repo, split the work across Orca workers per the `orca-coordinator` skill, with pi for small bounded slices, one disjoint set of files per worker. Workers commit on their own branches, never on the branch the run started from; merge each into `toilet-audit`. As you create each worker's worktree and branch, append a `<path><TAB><branch>` line to `.toilet/created`.
 
-## 13. Report
+## 13. Clean up, then report
 
-At `high` and `max`, delete `.toilet/active` first. Report the level, counts deleted and shortened, kept comments with reason, unenforced rules, refactor candidates, files left alone, and the test output. At `high` and `max`, add bytes removed per file and the checks added; at `max`, add the eval report and the judgment calls left for the user.
+At `high` and `max`, delete `.toilet/active` first. Read everything the report needs from `.toilet/` (at `max`, `.toilet/report.md`), then remove what the run left behind:
+
+1. Each worktree in `.toilet/created`: `orca worktree rm --worktree path:<path> --delete-branch` for an Orca worktree, else `git worktree remove <path>`. Then delete each listed branch that still exists with `git branch -d`, run from the branch the workers merged into. Never pass `--force` or `-D`: a refusal means uncommitted or unmerged work, so report it. Keep `toilet-audit`; it is the result.
+2. The temp root: `rm -rf "$(cat .toilet/tmp-root)"`.
+3. Paths new since the snapshot: `git status --porcelain --ignored | grep -vxFf .toilet/before.txt`. Delete every new `!!` path (caches, build output). A new `??` path is untracked but not ignored and may be the user's: list these and ask before deleting.
+4. `rm -rf .toilet`.
+
+If the run works in a worktree Orca created for it, it cannot remove its own folder: give the user `orca worktree rm --worktree path:<path> --delete-branch` to run after merging `toilet-audit`.
+
+Report the level, counts deleted and shortened, kept comments with reason, unenforced rules, refactor candidates, files left alone, the test output, the paths cleanup deleted, and anything it refused to delete. At `high` and `max`, add bytes removed per file and the checks added; at `max`, add the eval report and the judgment calls left for the user.

@@ -18,8 +18,8 @@ Show the tasks, rubric, conditions, prune rule and the run count (tasks × 3 con
 
 For each task, condition and replicate, in random order:
 
-1. Build an isolated copy with no history past the base: `git archive <base> | tar -x -C <tmpdir>`, apply the condition's instruction files, remove the held-out probe tests, then `git init && git add -A && git commit -m base`. Do not use git worktrees: they share the repo's history, so the agent can find the real change.
-2. From that directory run, with identical flags every time:
+1. Build an isolated copy with no history past the base, in a new directory under the temp root from SKILL.md step 0 (`$(cat .toilet/tmp-root)`): `git archive <base> | tar -x -C <dir>`, apply the condition's instruction files, remove the held-out probe tests, then `git init && git add -A && git commit -m base`. Do not use git worktrees: they share the repo's history, so the agent can find the real change.
+2. From that directory run, with identical flags every time. The stream goes to the repo's `.toilet/runs/` by absolute path, because the working directory is the copy; create that folder first.
 
    ```bash
    claude -p "<task prompt>" --model <same model every run> \
@@ -28,7 +28,7 @@ For each task, condition and replicate, in random order:
      --disallowedTools "Bash(taskkill:*)" "Bash(Stop-Process:*)" "Bash(pkill:*)" "Bash(killall:*)" \
        "Read(~/.claude/plugins/**)" "Grep(~/.claude/plugins/**)" "Glob(~/.claude/plugins/**)" \
      --permission-prompts none --max-budget-usd <cap> \
-     > .toilet/runs/<run-id>.jsonl
+     > "<repo root>/.toilet/runs/<run-id>.jsonl"
    ```
 
    Do not add `--bare`: it skips CLAUDE.md discovery, which removes the text under test. The deny rules
@@ -44,7 +44,7 @@ From each run's stream, list every file read (Read, Grep and Glob calls), every 
 ## Grade blind
 
 1. Probe tests: copy the held-out tests into each run's final tree, run them, and record the pass rate.
-2. Judge: strip branch names, SHAs, condition-revealing paths and agent notes. Keep the agent's edits to instruction files in the diff, under a neutral path; if a condition has no such file to edit, leave doc updates out of the rubric. Give each run a random ID and shuffle. From an empty temp directory, so no repo instructions load, run a judge on a different model from the runs with `claude -p --model <other model>`, giving it the task, the rubric, and one run's anonymized diff and built artifacts. Record a 0–10 score with a one-line reason.
+2. Judge: strip branch names, SHAs, condition-revealing paths and agent notes. Keep the agent's edits to instruction files in the diff, under a neutral path; if a condition has no such file to edit, leave doc updates out of the rubric. Give each run a random ID and shuffle. From an empty directory under the temp root, so no repo instructions load, run a judge on a different model from the runs with `claude -p --model <other model>`, giving it the task, the rubric, and one run's anonymized diff and built artifacts. Record a 0–10 score with a one-line reason.
 3. Unblind only after every score is recorded.
 
 ## Report and delete

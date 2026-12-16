@@ -2,7 +2,7 @@
 
 Turn every rule in agent-facing text that a check can enforce into that check, then cut the rest to the judgment no check can capture. Prose is a suggestion; a failing check is a fact.
 
-Keep working files in `.toilet/` and add that path to `.git/info/exclude`. Never commit them.
+Keep working files in `.toilet/`.
 
 ## Inventory
 
