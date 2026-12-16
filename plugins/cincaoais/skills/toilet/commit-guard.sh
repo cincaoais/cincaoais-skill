@@ -13,12 +13,20 @@ resolve() {
 }
 problems=""
 check() {
-  local root branch
+  local root branch wt start
   root=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 0
-  [ -e "$root/.toilet/active" ] || return 0
   branch=$(git -C "$root" branch --show-current 2>/dev/null)
-  [ "$branch" = toilet-audit ] && return 0
-  problems+="A toilet run at high or max is active ($root/.toilet/active exists), so commits go only on branch toilet-audit, never on '${branch:-a detached HEAD}'. Run 'git switch toilet-audit' (or 'git switch -c toilet-audit' if it does not exist yet), then commit. Toilet step 13 deletes .toilet/active when the run ends; if no toilet run is going on, the marker is stale, so delete it."$'\n'
+  if [ -e "$root/.toilet/active" ]; then
+    [ "$branch" = toilet-audit ] && return 0
+    problems+="A toilet run at high or max is active ($root/.toilet/active exists), so commits go only on branch toilet-audit, never on '${branch:-a detached HEAD}'. Run 'git switch toilet-audit' (or 'git switch -c toilet-audit' if it does not exist yet), then commit. Toilet step 13 deletes .toilet/active when the run ends; if no toilet run is going on, the marker is stale, so delete it."$'\n'
+    return 0
+  fi
+  while IFS= read -r wt; do
+    [ -e "$wt/.toilet/active" ] || continue
+    start=$(head -n 1 "$wt/.toilet/active" | tr -d '\r')
+    [ -n "$start" ] && [ "$branch" = "$start" ] || continue
+    problems+="A toilet run at high or max is active in $wt and started from branch '$start', so no worktree of this repo may commit on '$start'. Commit on a branch of your own; the run merges it into toilet-audit. If no toilet run is going on, the marker is stale, so delete $wt/.toilet/active."$'\n'
+  done < <(git -C "$root" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
 }
 while IFS= read -r line; do
   read -ra w <<<"$line"

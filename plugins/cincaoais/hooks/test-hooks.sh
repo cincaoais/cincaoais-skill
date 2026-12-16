@@ -52,6 +52,17 @@ done
 rm "$M/.toilet/active"
 expect 0 "commit-guard allows when no .toilet/active" "$GUARD" "$(bashcall 'git commit -m x' "$M")"
 
+R="$T/run-repo"
+git init -q -b main "$R"; git -C "$R" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+git -C "$R" worktree add -q -b feat "$T/feat-wt"
+mkdir "$R/.toilet"; git -C "$R" branch --show-current > "$R/.toilet/active"; git -C "$R" switch -q -c toilet-audit
+git -C "$R" worktree add -q "$T/main-wt" main
+expect 2 "commit-guard blocks a linked worktree on the branch the run started from" "$GUARD" "$(bashcall 'git commit -m x' "$T/main-wt")"
+expect 0 "commit-guard allows a linked worktree on its own branch" "$GUARD" "$(bashcall 'git commit -m x' "$T/feat-wt")"
+expect 0 "commit-guard allows the run's own worktree on toilet-audit" "$GUARD" "$(bashcall 'git commit -m x' "$R")"
+: > "$R/.toilet/active"
+expect 0 "commit-guard allows linked worktrees when the marker names no branch" "$GUARD" "$(bashcall 'git commit -m x' "$T/main-wt")"
+
 S="$HERE/agent-chrome-stop.sh" P="$T/profile"
 mkdir -p "$P"
 export GEMINI_CHROME_PROFILE="$P" GEMINI_CHROME_PORT=9337

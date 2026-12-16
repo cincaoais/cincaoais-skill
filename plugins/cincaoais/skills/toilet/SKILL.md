@@ -29,7 +29,7 @@ If the user or the calling skill named a level, use it. Otherwise ask with AskUs
 - `high`: also agent instructions turned into checks.
 - `max`: also a blinded eval of the instructions left, which takes many agent runs.
 
-Each level includes everything below it. A step marked with a level runs only at that level and above; unmarked steps run at every level. At `high` and `max`, before any edit, create a branch `toilet-audit` and an empty file `.toilet/active` in the repo root, then commit each step on that branch separately.
+Each level includes everything below it. A step marked with a level runs only at that level and above; unmarked steps run at every level. At `high` and `max`, before any edit, write the current branch name to `.toilet/active` in the repo root (`mkdir -p .toilet && git branch --show-current > .toilet/active`), then create the branch `toilet-audit` and commit each step on it separately. If `.toilet/active` already exists, an earlier run stopped before step 13: tell the user, delete it, and start over.
 
 ## 1. Inventory first
 
@@ -83,7 +83,7 @@ Follow `${CLAUDE_SKILL_DIR}/eval.md`.
 
 ## 12. Large repos
 
-For a large repo, split the work across Orca workers per the `orca-coordinator` skill, with pi for small bounded slices, one disjoint set of files per worker.
+For a large repo, split the work across Orca workers per the `orca-coordinator` skill, with pi for small bounded slices, one disjoint set of files per worker. Workers commit on their own branches, never on the branch the run started from; merge each into `toilet-audit`.
 
 ## 13. Report
 
