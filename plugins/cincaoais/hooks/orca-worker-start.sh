@@ -7,7 +7,7 @@ problems=""
 while IFS= read -r line; do
   read -ra w <<<"$line"
   n=${#w[@]} i=-1
-  case "${w[0]:-}" in orca|*/orca|*\\orca|orca.exe|*orca.exe|orca.cmd|*orca.cmd) ;; *) continue ;; esac
+  case "${w[0]##*[/\\]}" in orca|orca.exe|orca.cmd) ;; *) continue ;; esac
   for ((k = 1; k < n - 1; k++)); do
     if [ "${w[k]}" = orchestration ] && [ "${w[k+1]}" = worker-start ]; then i=$k; break; fi
   done

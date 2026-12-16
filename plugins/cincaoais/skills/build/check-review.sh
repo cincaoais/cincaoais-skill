@@ -15,6 +15,10 @@ if [ "$line1" != "Verdict: PASS" ] && [ "$line1" != "Verdict: FAIL" ]; then
   problems=1
 fi
 if ! CHECK_REVIEW_FILE="$file" awk '
+function empty_section() {
+  printf "check-review: %s:%d: the \"Commands run\" section is empty; list each command run and where its output is saved\n", ENVIRON["CHECK_REVIEW_FILE"], cmdline > "/dev/stderr"
+  rc = 1
+}
 BEGIN { in_cmd = 0; nonempty = 0; cmdline = 0; found = 0; fence = 0; rc = 0 }
 {
   line = $0
@@ -29,10 +33,7 @@ BEGIN { in_cmd = 0; nonempty = 0; cmdline = 0; found = 0; fence = 0; rc = 0 }
   }
   if (line ~ /^#{1,6} /) {
     if (in_cmd) {
-      if (!nonempty) {
-        printf "check-review: %s:%d: the \"Commands run\" section is empty; list each command run and where its output is saved\n", ENVIRON["CHECK_REVIEW_FILE"], cmdline > "/dev/stderr"
-        rc = 1
-      }
+      if (!nonempty) empty_section()
       in_cmd = 0
     }
     if (line ~ /^#{1,6} +Commands run *$/) {
@@ -43,10 +44,7 @@ BEGIN { in_cmd = 0; nonempty = 0; cmdline = 0; found = 0; fence = 0; rc = 0 }
   if (in_cmd && line !~ /^[ \t]*$/) nonempty = 1
 }
 END {
-  if (in_cmd && !nonempty) {
-    printf "check-review: %s:%d: the \"Commands run\" section is empty; list each command run and where its output is saved\n", ENVIRON["CHECK_REVIEW_FILE"], cmdline > "/dev/stderr"
-    rc = 1
-  }
+  if (in_cmd && !nonempty) empty_section()
   if (!found) {
     printf "check-review: %s: add a \"## Commands run\" section listing each command run and where its output is saved\n", ENVIRON["CHECK_REVIEW_FILE"] > "/dev/stderr"
     rc = 1
