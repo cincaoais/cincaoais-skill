@@ -22,7 +22,7 @@ out, the research goes on without it.
 
 ## One-time setup
 
-- Orca running.
+- Orca running, and `jq` on PATH. The scripts and the plugin hooks need it.
 - Sign in to Google in a Gemini tab of Orca's browser. Only the user can sign in.
 - For Deep Research and the fallback: `npm i -g chrome-devtools-mcp` (provides the `chrome-devtools` command), then run
   `agent-chrome.sh start` and ask the user to sign in to Google in the window it opens.
@@ -59,7 +59,7 @@ bash <skill-dir>/agent-chrome.sh stop                                  # close t
 | 6 | No usable browser: Orca and the agent Chrome both failed or are signed out | Report it; the user may need to sign in again |
 | 9 | `--collect` only: Deep Research is still running | Check again later |
 | 10 | Deep Research ended without a report, or its plan was never started | Ask again with `--deep` in a new call, once |
-| 11 | Another ask-gemini call is using Gemini (Gemini shares one unsent draft across all tabs) | Run topics one after another; retry when it ends |
+| 11 | Another ask-gemini call is using Gemini. Gemini shares one unsent draft across all tabs | Run topics one after another; retry when it ends |
 | 1, 4 | Tool or usage error, empty answer | Report the stderr line |
 
 ## Deep Research
@@ -104,8 +104,10 @@ new report. Paste the report into a new chat and follow up there.
 - One worker runs all topics, one after another. Parallel workers collide on the lock and exit 11.
 - A single question with no follow-up goes to pi.
 - Put the absolute paths of both scripts and of every prompt and output file in the worker's spec,
-  with the Git Bash path and the final `agent-chrome.sh stop`; workers do not load this skill. The
-  coordinator reads only the notes file.
+  with the Git Bash path; workers do not load this skill. The coordinator reads only the notes file.
+- The agent Chrome stays open between calls. The spec tells the worker to run `agent-chrome.sh stop`
+  when it finishes or gives up, and to report it if that exits 1, which means Chrome is still open. Claude Code's
+  Stop hook does not run inside Orca workers.
 
 ## Trust
 

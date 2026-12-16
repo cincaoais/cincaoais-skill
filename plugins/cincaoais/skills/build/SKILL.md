@@ -49,7 +49,8 @@ Give one reviewer to every deliverable that changes code or numbers. Write a pat
    Hydrogen only when the check needs judgement.
 3. Dispatch: Claude Code turns each item into a spec, dispatches the workers, and replies to the
    `ask` with the output paths. Orca wakes the reviewer with its context intact.
-4. Verdict: the reviewer runs `bash ${CLAUDE_SKILL_DIR}/check-review.sh <review-file>` (give it the
+4. Verdict: each finding cites its evidence, a command with its output or the file:line it read.
+   The reviewer runs `bash ${CLAUDE_SKILL_DIR}/check-review.sh <review-file>` (give it the
    absolute path) and fixes the file until it passes. Run it again yourself before you read the verdict.
 
 At most two rounds of requested checks, with at most five items each; after that the reviewer gives
