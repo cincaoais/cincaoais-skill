@@ -11,7 +11,20 @@ Personal agent skills in one plugin, `cincaoais`.
 
 ## Skills
 
-- `orca-coordinator` — Claude Code coordinates Orca workers: pi for light tasks, Gemini on Antigravity for review.
+- `orca-coordinator` — Claude Code coordinates Orca workers: pi builds and does the light tasks, Gemini on Antigravity reviews.
 - `build` — build a feature: research, develop, review, verify, clean up.
+- `night-shift` — plan, schedule, run and close out work that runs while nobody is watching, and pick it up again after a usage limit.
 - `toilet` — remove comments, stale docs and specs so agents read the code. Levels `low` to `max`; `high` turns agent instructions into lints, tests and hooks, and `max` adds a blinded eval of what's left. Asks for a level if you don't give one.
 - `gemini-chat` — ask Gemini chat on your own account through Orca's browser (Deep Research, and the fallback, in a separate agent Chrome) and save answers as Markdown.
+
+## Tests
+
+Run these with Git Bash from `plugins/cincaoais`. The evals use your Claude quota, about $0.07 a run at list price; run them after changing a skill's description.
+
+```
+bash hooks/test-hooks.sh
+bash skills/toilet/test-old-runs.sh
+bash skills/night-shift/test-night-shift.sh
+bash skills/gemini-chat/test-ask-gemini.sh
+claude plugin eval . --ablation none --no-publish -j 4
+```
