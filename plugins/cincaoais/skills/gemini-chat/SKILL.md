@@ -42,7 +42,7 @@ bash <skill-dir>/agent-chrome.sh stop                                  # close t
 ```
 
 - Each call prints the output path, then `chat: <url>`; pass that URL to `--chat` for the next turn.
-- Other choices: `--mode hydrogen` for quick facts, `--thinking low|medium`, `--backend orca|chrome`
+- Other choices: `--mode helium` for quick facts, `--thinking low|medium`, `--backend orca|chrome`
   to use only one browser.
 - Use `--task` only when the user asks for it. Task mode chats always land in the user's Gemini history.
 - A prompt is never sent twice. When the browser fails after sending, the script reopens the chat and
@@ -54,22 +54,23 @@ bash <skill-dir>/agent-chrome.sh stop                                  # close t
 |---|---|---|
 | 0 | Answer saved | Read the file |
 | 2 | A Gemini control was not found or did not respond | Gemini's page changed. Stop and tell the coordinator; do not patch around it |
-| 3 | Timed out, Gemini dropped the request, or no research plan appeared | Retry once in a new call with a longer timeout; after a `--deep` timeout, try `--collect` on its chat first |
+| 3 | Timed out, Gemini dropped the request, or no research plan appeared | Stderr ends with `chat: <url>` when the chat is known. After a `--deep` timeout, try `--collect` on it first. Otherwise retry once in a new call with `--mode helium`, which can still answer when Neon is stuck on "Thinking…" |
 | 5 | Error, refusal, or Gemini's internal reasoning instead of an answer (for `--deep`, also an error reply before the plan) | Reword, retry once in a new chat, then report it |
-| 6 | No usable browser: Orca and the agent Chrome both failed or are signed out | Report it; the user may need to sign in again |
+| 6 | No usable browser: Orca and the agent Chrome both failed or are signed out | If stderr ends with `chat: <url>`, the question was sent: for `--deep`, try `--collect` on it. Otherwise report it; the user may need to sign in again |
 | 9 | `--collect` only: Deep Research is still running | Check again later |
 | 10 | Deep Research ended without a report, or its plan was never started | Ask again with `--deep` in a new call, once |
-| 11 | Another ask-gemini call is using Gemini. Gemini shares one unsent draft across all tabs | Run topics one after another; retry when it ends |
+| 11 | Another ask-gemini call is using Gemini. Gemini shares one unsent draft across all tabs | Run topics one after another; retry when it ends. Never delete the lock: a dead call's lock is replaced automatically |
 | 1, 4 | Tool or usage error, empty answer | Report the stderr line |
 
 ## Deep Research
 
-`--deep` runs in the agent Chrome and waits for the report. Plan it as one long call:
+`--deep` runs in the agent Chrome on Neon with High thinking and waits for the report. Gemini keeps Deep Research
+switched on for later chats; the script sets the switch for each call. Plan it as one long call:
 
 - The plan shows within 1 to 20 minutes; the report takes 8 to 60 minutes more. The default timeout is
   3600s; give the worker's own command timeout more than that.
-- Keep the tab open until the call ends. A research whose tab closed seconds after "Start research"
-  never ran; whether closing the tab is what killed it is not proven, so do not test it on real work.
+- Keep the tab open until the call ends. A research whose tab closed seconds after "Start research" never ran. One
+  whose Chrome was closed 18 minutes in still had its full report, which `--collect` saved.
 - It uses the user's Deep Research allowance and makes Gemini email the user a copy of the report.
 
 ## Closing the signed-in Chrome
@@ -105,9 +106,10 @@ new report. Paste the report into a new chat and follow up there.
 - A single question with no follow-up goes to pi.
 - Put the absolute paths of both scripts and of every prompt and output file in the worker's spec,
   with the Git Bash path; workers do not load this skill. The coordinator reads only the notes file.
-- The agent Chrome stays open between calls. The spec tells the worker to run `agent-chrome.sh stop`
-  when it finishes or gives up, and to report it if that exits 1, which means Chrome is still open. Claude Code's
-  Stop hook does not run inside Orca workers.
+- When Claude Code or a worker ran `agent-chrome.sh start` itself, Chrome stays open between calls. The spec tells
+  the worker to run `agent-chrome.sh stop` when it finishes or gives up, and to report it if that exits 1, which
+  means Chrome is still open. Claude Code's Stop hook does not run inside Orca workers. In Claude Code it asks only
+  the session that started Chrome to close it, and never during an ask-gemini call.
 
 ## Trust
 

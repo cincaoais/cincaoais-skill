@@ -25,6 +25,8 @@ case "${1:-}" in
         https://gemini.google.com/app >/dev/null 2>&1 &
       for _ in $(seq 1 30); do up && break; sleep 1; done
       up || { echo "agent-chrome: Chrome did not open port $PORT" >&2; exit 1; }
+      # The Stop hook tells only this Claude Code session to close Chrome. Empty outside Claude Code.
+      printf '%s' "${CLAUDE_CODE_SESSION_ID:-}" > "$PROFILE/agent-owner"
     fi
     chrome-devtools start --browserUrl "http://127.0.0.1:$PORT" --no-usage-statistics --no-performance-crux >/dev/null 2>&1 \
       || { echo "agent-chrome: chrome-devtools could not connect" >&2; exit 1; }
@@ -49,6 +51,7 @@ case "${1:-}" in
     ')
     if [ -n "$LEFT" ]; then echo "agent-chrome: processes still running: $LEFT" >&2; exit 1; fi
     if up; then echo "agent-chrome: port $PORT still open" >&2; exit 1; fi
+    rm -f "$PROFILE/agent-owner"
     echo "agent Chrome stopped"
     ;;
   status)

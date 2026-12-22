@@ -4,6 +4,7 @@ set -uo pipefail
 ORCA="${ORCA_CLI_COMMAND:-orca}"
 PORT="${GEMINI_CHROME_PORT:-9222}"
 export CHROME_DEVTOOLS_SESSION_ID="${CHROME_DEVTOOLS_SESSION_ID:-9e3a1c00-0000-4000-8000-00000000a9e7}"
+export CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS=1
 ORCA_TRIES=5
 USAGE="usage: ask-gemini.sh [--chat <url>] [--task] [--deep] [--collect <url>] [--mode <m>] [--thinking <t>] [--backend orca|chrome] <prompt-file> <out.md> [timeout-seconds]"
 HOME_URL="https://gemini.google.com/app"
@@ -12,6 +13,7 @@ BOX='div[contenteditable="true"][role="textbox"]'
 PICKER='button[data-test-id="bard-mode-menu-button"]'
 RESP='section[data-test-id="model-response"]'
 QUERY='section[data-test-id="user-query"]'
+DEEP_ON='button[aria-label="Deselect Deep research"]'
 SIGNED_IN='a[href*="accounts.google.com/SignOutOptions"]'
 MENU='[role="menu"]'
 
@@ -37,7 +39,7 @@ PROMPT_FILE="${1:-}"
 OUT="${2:-}"
 if $DEEP; then TIMEOUT="${3:-3600}"; POLL=15; else TIMEOUT="${3:-600}"; POLL=5; fi
 
-case "$MODE" in ""|auto|hydrogen|neon) ;; carbon) die 1 "Gemini no longer offers Carbon; use --mode neon" ;; *) die 1 "--mode must be auto, hydrogen or neon" ;; esac
+case "$MODE" in ""|auto|helium|neon) ;; hydrogen) die 1 "Gemini chat no longer offers Hydrogen; use --mode helium for quick facts, or neon" ;; carbon) die 1 "Carbon is locked on this account; use --mode neon" ;; *) die 1 "--mode must be auto, helium or neon" ;; esac
 case "$THINKING" in ""|low|medium|high) ;; *) die 1 "--thinking must be low, medium or high" ;; esac
 case "$ONLY" in ""|orca|chrome) ;; *) die 1 "--backend must be orca or chrome" ;; esac
 case "$CHAT" in ""|https://gemini.google.com/app/*) ;; *) die 1 "--chat must be a https://gemini.google.com/app/... URL" ;; esac
@@ -59,7 +61,7 @@ if [ -z "$CHAT" ] && ! $DEEP; then
   $TASK || [ -n "$THINKING" ] || THINKING=high
 fi
 if $DEEP && [ -z "$COLLECT" ]; then
-  [ -n "$MODE" ] || MODE=hydrogen
+  [ -n "$MODE" ] || MODE=neon
   [ -n "$THINKING" ] || THINKING=high
   [ -n "$ONLY" ] || ONLY=chrome
 fi
@@ -72,6 +74,7 @@ LOCKED=false
 REAPING=false
 LOCK="${GEMINI_LOCK_DIR:-${TMPDIR:-/tmp}/ask-gemini.lock}"
 on_exit() {
+  case "$?" in 3|6) [ ! -s "$ST/chat_url" ] || echo "chat: $(cat "$ST/chat_url")" >&2 ;; esac
   rm -rf "$ST"
   if $STARTED_CHROME; then bash "$HERE/agent-chrome.sh" stop >/dev/null; fi
   if $LOCKED && [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ]; then rm -rf "$LOCK"; fi
@@ -82,7 +85,8 @@ take_lock() { mkdir "$LOCK" 2>/dev/null && LOCKED=true && echo $$ > "$LOCK/pid";
 lock_alive() {
   lock_pid=$(cat "$LOCK/pid" 2>/dev/null)
   [ -n "$lock_pid" ] || { sleep 1; lock_pid=$(cat "$LOCK/pid" 2>/dev/null); }
-  [[ "$lock_pid" =~ ^[1-9][0-9]*$ ]] && kill -0 "$lock_pid" 2>/dev/null
+  # The name check matters: Windows gives the pid of a killed call to other programs.
+  [[ "$lock_pid" =~ ^[1-9][0-9]*$ ]] && grep -qa ask-gemini "/proc/$lock_pid/cmdline" 2>/dev/null
 }
 busy() { die 11 "another ask-gemini call is using Gemini (lock $LOCK); run Gemini calls one after another, and retry when it ends"; }
 if [ -z "$COLLECT" ] && ! take_lock; then
@@ -99,18 +103,22 @@ fi
 
 q() { jq -Rn --arg s "$1" '$s'; }
 EL='const el = s => s.startsWith("xpath=") ? document.evaluate(s.slice(6), document, null, 9, null).singleNodeValue : document.querySelector(s);'
-errmsg() { jq -r '(.error.code // "") + " " + (.error.message // "")' <<<"$1" 2>/dev/null || head -c 300 <<<"$1"; }
+errmsg() {
+  local m; m=$(jq -r '[.error.code, .error.message] | map(select(.)) | join(" ")' <<<"$1" 2>/dev/null)
+  [ -n "$m" ] || m=$(cat - "$ST/err" <<<"$1" 2>/dev/null | head -c 300)
+  echo "$m"
+}
 orca_ok() { [ "$(jq -r '.ok' <<<"$1" 2>/dev/null)" = true ]; }
 
 js_raw() {
   local o
   if [ "$B" = orca ]; then
-    o=$("$ORCA" eval --page "$PAGE" --expression "$1" --json 2>&1)
+    o=$("$ORCA" eval --page "$PAGE" --expression "$1" --json 2>"$ST/err")
     orca_ok "$o" || { echo "eval failed: $(errmsg "$o")"; return 1; }
     jq -r '.result.result | if type == "string" then . elif . == null then "" else tojson end' <<<"$o"
   else
-    o=$(chrome-devtools evaluate_script "() => ($1)" --pageId "$PAGE" --waitForStableDom false --output-format json 2>&1) \
-      || { echo "evaluate_script failed: $(head -c 300 <<<"$o")"; return 1; }
+    o=$(chrome-devtools evaluate_script "() => ($1)" --pageId "$PAGE" --waitForStableDom false --output-format json 2>"$ST/err") \
+      || { echo "evaluate_script failed: $(errmsg "$o")"; return 1; }
     jq -r '.message // empty' <<<"$o" | sed -n '/^```json$/,/^```$/p' | sed '1d;$d' \
       | jq -r 'if type == "string" then . elif . == null then "" else tojson end'
   fi
@@ -123,13 +131,13 @@ wait_for() { local i; for i in $(seq 1 "$2"); do has "$1" && return 0; sleep 1; 
 open_page() {
   local o
   if [ "$B" = orca ]; then
-    o=$("$ORCA" tab create --url "$1" --json 2>&1)
+    o=$("$ORCA" tab create --url "$1" --json 2>"$ST/err")
     PAGE=$(jq -r '.result.browserPageId // empty' <<<"$o" 2>/dev/null)
     [ -n "$PAGE" ] || bfail "could not open an Orca browser tab: $(errmsg "$o")"
   else
-    o=$(chrome-devtools new_page "$1" --background true --output-format json 2>&1)
+    o=$(chrome-devtools new_page "$1" --background true --output-format json 2>"$ST/err")
     PAGE=$(jq -r '.pages[] | select(.selected) | .id' <<<"$o" 2>/dev/null)
-    [ -n "$PAGE" ] || bfail "could not open a page in the agent Chrome: $(head -c 300 <<<"$o")"
+    [ -n "$PAGE" ] || bfail "could not open a page in the agent Chrome: $(errmsg "$o")"
   fi
 }
 close_page() {
@@ -141,21 +149,28 @@ close_page() {
 click() {
   has "$1" || return 1
   if [ "$B" = orca ]; then
-    local o; o=$("$ORCA" click --page "$PAGE" --selector "$1" --json 2>&1)
+    local o; o=$("$ORCA" click --page "$PAGE" --selector "$1" --json 2>"$ST/err")
     orca_ok "$o" || bfail "click failed: $(errmsg "$o")"
   else
-    local r; jsv r "(() => { $EL el($(q "$1")).click(); return 'true'; })()"
+    page_click "$1"
   fi
+}
+# A row that is already chosen starts with a tick icon, so match rows with contains(), never starts-with().
+# Orca's click moves a real pointer, and a submenu closes or picks another row when the pointer
+# crosses it. Click submenu items from the page instead.
+page_click() {
+  wait_for "$1" 6 || return 1
+  local r; jsv r "(() => { $EL el($(q "$1")).click(); return 'true'; })()"
 }
 
 key() {
   if [ "$B" = orca ]; then
     local o
-    if [ -n "${2:-}" ]; then o=$("$ORCA" keypress --page "$PAGE" --expect-url "$2" --key "$1" --json 2>&1)
-    else o=$("$ORCA" keypress --page "$PAGE" --key "$1" --json 2>&1); fi
+    if [ -n "${2:-}" ]; then o=$("$ORCA" keypress --page "$PAGE" --expect-url "$2" --key "$1" --json 2>"$ST/err")
+    else o=$("$ORCA" keypress --page "$PAGE" --key "$1" --json 2>"$ST/err"); fi
     orca_ok "$o" || bfail "key $1 failed: $(errmsg "$o")"
   else
-    chrome-devtools press_key "$PAGE" "$1" >/dev/null 2>&1 || bfail "key $1 failed"
+    chrome-devtools press_key "$PAGE" "$1" >/dev/null 2>"$ST/err" || bfail "key $1 failed: $(errmsg "")"
   fi
 }
 
@@ -163,7 +178,7 @@ key() {
 # key presses remove it: page scripts and Orca's clear leave the text in place.
 clear_box() {
   if [ "$B" = orca ]; then
-    local o; o=$("$ORCA" select-all --page "$PAGE" --selector "$BOX" --json 2>&1)
+    local o; o=$("$ORCA" select-all --page "$PAGE" --selector "$BOX" --json 2>"$ST/err")
     orca_ok "$o" || bfail "select-all failed: $(errmsg "$o")"
   else
     local r; jsv r "(() => { $EL el($(q "$BOX")).focus(); return 'true'; })()"
@@ -174,7 +189,7 @@ clear_box() {
 
 fill_box() {
   if [ "$B" = orca ]; then
-    local o; o=$("$ORCA" fill --page "$PAGE" --selector "$BOX" --value-stdin --json 2>&1 < "$PROMPT_FILE")
+    local o; o=$("$ORCA" fill --page "$PAGE" --selector "$BOX" --value-stdin --json 2>"$ST/err" < "$PROMPT_FILE")
     orca_ok "$o" || bfail "fill failed: $(errmsg "$o")"
   else
     local r; jsv r "(() => { $EL const b = el($(q "$BOX")); b.focus(); document.execCommand('insertText', false, $(jq -Rs . < "$PROMPT_FILE")); return 'true'; })()"
@@ -216,8 +231,8 @@ set_model() {
   local item r
   if [ -n "$MODE" ]; then
     case "$MODE" in
-      auto) item='xpath=//*[@role="menuitemradio" and starts-with(normalize-space(.),"Auto")]' ;;
-      hydrogen) item='xpath=//*[@role="menuitemradio" and contains(normalize-space(.),"Hydrogen")]' ;;
+      auto) item='xpath=//*[@role="menuitemradio" and contains(normalize-space(.),"Auto")]' ;;
+      helium) item='xpath=//*[@role="menuitemradio" and contains(normalize-space(.),"Helium")]' ;;
       neon) item='xpath=//*[@role="menuitemradio" and contains(normalize-space(.),"Neon")]' ;;
     esac
     open_picker
@@ -226,10 +241,10 @@ set_model() {
   fi
   if [ -n "$THINKING" ]; then
     open_picker
-    click 'xpath=//*[@role="menuitem" and contains(normalize-space(.),"Thinking level")]' \
+    page_click 'xpath=//*[@role="menuitem" and contains(normalize-space(.),"Thinking level")]' \
       || die 2 "Thinking level menu not found"
     sleep 1
-    click "xpath=//*[@role=\"menuitemradio\" and starts-with(normalize-space(.),\"${THINKING^}\")]" \
+    page_click "xpath=//*[@role=\"menuitemradio\" and contains(normalize-space(.),\"${THINKING^}\")]" \
       || die 2 "thinking level $THINKING not found"
     sleep 1; close_menus
   fi
@@ -241,13 +256,27 @@ set_model() {
   [ -z "$THINKING" ] || grep -qi "Thinking level $THINKING" <<<"$r" || die 2 "thinking $THINKING did not switch on (picker shows: $r)"
 }
 
+# Gemini can open a new chat with Deep research still on from the last one. Its menu item is a
+# toggle, so click it only when the switch is in the wrong position.
 set_deep() {
-  click 'button[aria-label^="Open input menu"]' || die 2 "tools menu button not found"; sleep 1
-  click 'xpath=//*[@role="menuitem" and contains(normalize-space(.),"More tools")]' || die 2 "More tools not found in the tools menu"; sleep 1
-  click 'xpath=//*[@role="menuitemcheckbox" and contains(normalize-space(.),"Deep research")]' \
-    || die 2 "Deep research not found in the tools menu"
-  wait_for 'button[aria-label="Deselect Deep research"]' 20 || die 2 "Deep research did not switch on"
-  close_menus
+  local i
+  for i in 1 2; do
+    has "$DEEP_ON" && return 0
+    click 'button[aria-label^="Open input menu"]' || die 2 "tools menu button not found"; sleep 1
+    page_click 'xpath=//*[@role="menuitem" and contains(normalize-space(.),"More tools")]' || die 2 "More tools not found in the tools menu"; sleep 1
+    page_click 'xpath=//*[@role="menuitemcheckbox" and contains(normalize-space(.),"Deep research")]' \
+      || die 2 "Deep research not found in the tools menu"
+    wait_for "$DEEP_ON" 10
+    close_menus
+  done
+  has "$DEEP_ON" || die 2 "Deep research did not switch on"
+}
+unset_deep() {
+  has "$DEEP_ON" || return 0
+  click "$DEEP_ON"
+  local i
+  for i in 1 2 3 4 5; do sleep 1; has "$DEEP_ON" || return 0; done
+  die 2 "Deep research did not switch off"
 }
 
 count() { jsv "$1" "String(document.querySelectorAll($(q "$2")).length)"; }
@@ -271,7 +300,7 @@ send() {
     setup_new_chat
   fi
   set_model
-  $DEEP && set_deep
+  if $DEEP; then set_deep; else unset_deep; fi
   close_menus
 
   box_text t
@@ -348,10 +377,12 @@ collect() {
 }
 
 wait_answer() {
-  local want s n done len last=-1 elapsed=0 started=false r empty empty_for=0
+  local want s n done len last=-1 begun=$SECONDS elapsed=0 started=false r empty empty_for=0
   want=$(cat "$ST/want")
   while :; do
+    # Browser calls can take longer than the pause, so count whichever is more.
     sleep "$POLL"; elapsed=$((elapsed + POLL))
+    [ "$elapsed" -ge $((SECONDS - begun)) ] || elapsed=$((SECONDS - begun))
     note_chat_url
     if $DEEP; then
       if ! $started; then jsv r "$START_JS"; [ "$r" = true ] && started=true; fi
