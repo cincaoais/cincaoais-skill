@@ -22,7 +22,7 @@ Remove stale prose so the code is the only source of truth. Do not refactor, ren
 
 ## 0. Pick a level
 
-If the user or the calling skill named a level, use it. Otherwise ask with AskUserQuestion, one option per level:
+If the user or the calling skill named a level, use it. Otherwise ask with AskUserQuestion, one option per level. When nobody can answer (an Orca worker, a scheduled run), use `low` and say so in the report:
 
 - `low`: comments and docstrings.
 - `medium`: also stale docs and Markdown.
@@ -40,13 +40,15 @@ git status --porcelain --ignored > .toilet/before.txt
 mktemp -d > .toilet/tmp-root
 ```
 
+Git can restore only what was committed. Before changing or deleting a file that is untracked, ignored or has uncommitted changes, copy it, keeping its path, to `<repo>/../<repo name>-toilet-backup-<YYYY-MM-DD>/`. Leave that folder in place at the end and name it in the report.
+
 At `high` and `max`, also write the current branch name to `.toilet/active` (`git branch --show-current > .toilet/active`), then create the branch `toilet-audit` and commit each step on it separately.
 
 If `.toilet/` already exists, an earlier run stopped before step 13. Tell the user, run step 13's cleanup from that run's files but ask before deleting anything, because the user may have added files since, then start over.
 
 ## 1. Inventory first
 
-Show the user the full list before any edit: files to delete, Markdown files to shorten, files to strip comments from, and files left alone with the reason. At `high` and `max`, read `${CLAUDE_SKILL_DIR}/agent-docs.md` first and add its inventory. Wait for the user's OK.
+Show the user the full list before any edit: files to delete, Markdown files to shorten, files to strip comments from, and files left alone with the reason. Stay inside the scope the user or the calling skill gave; when `build` calls this, that is only the files the build touched. At `high` and `max`, read `${CLAUDE_SKILL_DIR}/agent-docs.md` first and add its inventory. Wait for the user's OK. When nobody can answer, being asked for this cleanup counts as the OK only for files the current run created or changed; leave every other file alone and put the list in the report.
 
 ## 2. Strip comments and docstrings
 
@@ -68,11 +70,25 @@ Use a parser or tokenizer, never regex; for Python use `tokenize` or `ast`. Neve
 
 ## 5. Delete stale docs (`medium`)
 
-Delete specs, plans, R&D results, notes and documentation folders. At `high` and `max`, leave specs and architecture docs to step 7, which turns their enforceable rules into checks before deleting them.
+Delete specs, plans, R&D results, notes and documentation folders that describe finished or replaced work. Keep a document when something still uses it: code, a test, a script or a scheduled job names its path, or it is the runbook of a run that has not happened yet. Search for the file name before deleting it (`git grep`, and `orca automations list --json` if Orca is running). At `high` and `max`, leave specs and architecture docs to step 7, which turns their enforceable rules into checks before deleting them.
+
+Old Orca runs in `.cincaoais/` are ignored by git, so searches miss them. When the scope is the whole repo, list what
+can go:
+
+```bash
+bash "${CLAUDE_SKILL_DIR}/old-runs.sh" <repo>
+```
+
+It offers files only from runs that have a `REPORT.md`, have not changed for 7 days, hold no git checkout and are named
+by no scheduled job. It keeps each run's runbook and report, and every file that a report, a memory note, a committed
+file or another run still points to. Show the user the `SKIP` and `TOTAL` lines and the largest files with the
+inventory. After their OK, back up and delete only the `DELETE` paths, which are relative to `.cincaoais/`, then the
+folders that leaves empty. A skipped run stays unless the user names it. Do not
+shorten the files that stay there: they are records.
 
 ## 6. Shorten Markdown (`medium`)
 
-Shorten every remaining Markdown file to a short plain explanation: what it is and how to run it. No history, no rationale. Leave agent instruction files (CLAUDE.md, AGENTS.md, GEMINI.md, and files under `.claude/` and `.cursor/rules/`) to step 7; below `high`, list them as left alone.
+Shorten every remaining Markdown file to a short plain explanation: what it is and how to run it. No history, no rationale. Leave agent instruction files (CLAUDE.md, AGENTS.md, GEMINI.md, `SKILL.md` and the files beside it, and files under `.claude/` and `.cursor/rules/`) to step 7; below `high`, list them as left alone.
 
 ## 7. Agent instructions (`high`)
 
@@ -84,7 +100,7 @@ Do not change files the code or tooling loads at runtime (configs, prompt or tem
 
 ## 9. Deslop
 
-If the `cursor-team-kit:deslop` skill is available, run it on the changed code to remove AI slop.
+Run the `cursor-team-kit:deslop` skill on the changed code, if it is installed.
 
 ## 10. Prove nothing broke
 
@@ -104,7 +120,7 @@ At `high` and `max`, delete `.toilet/active` first. Read everything the report n
 
 1. Each worktree in `.toilet/created`: `orca worktree rm --worktree path:<path> --delete-branch` for an Orca worktree, else `git worktree remove <path>`. Then delete each listed branch that still exists with `git branch -d`, run from the branch the workers merged into. Never pass `--force` or `-D`: a refusal means uncommitted or unmerged work, so report it. Keep `toilet-audit`; it is the result.
 2. The temp root: `rm -rf "$(cat .toilet/tmp-root)"`.
-3. Paths new since the snapshot: `git status --porcelain --ignored | grep -vxFf .toilet/before.txt`. Delete every new `!!` path (caches, build output). A new `??` path is untracked but not ignored and may be the user's: list these and ask before deleting.
+3. Paths new since the snapshot: `git status --porcelain --ignored | grep -vxFf .toilet/before.txt`. Delete every new `!!` path (caches, build output) except `.cincaoais/`, which holds other runs. A new `??` path is untracked but not ignored and may be the user's: list these and ask before deleting.
 4. `rm -rf .toilet`.
 
 If the run works in a worktree Orca created for it, it cannot remove its own folder: give the user `orca worktree rm --worktree path:<path> --delete-branch` to run after merging `toilet-audit`.

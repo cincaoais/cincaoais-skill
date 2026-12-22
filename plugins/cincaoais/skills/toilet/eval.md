@@ -24,7 +24,7 @@ For each task, condition and replicate, in random order:
    ```bash
    claude -p "<task prompt>" --model <same model every run> \
      --output-format stream-json --verbose \
-     --permission-mode acceptEdits --allowedTools "<this repo's build and test commands>" \
+     --permission-mode acceptEdits --allowedTools "Bash(<build command>:*)" "Bash(<test command>:*)" \
      --disallowedTools "Bash(taskkill:*)" "Bash(Stop-Process:*)" "Bash(pkill:*)" "Bash(killall:*)" \
        "Read(~/.claude/plugins/**)" "Grep(~/.claude/plugins/**)" "Glob(~/.claude/plugins/**)" \
      --permission-prompts none --max-budget-usd <cap> \
