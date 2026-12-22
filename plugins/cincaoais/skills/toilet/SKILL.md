@@ -112,7 +112,7 @@ Follow `${CLAUDE_SKILL_DIR}/eval.md`.
 
 ## 12. Large repos
 
-For a large repo, split the work across Orca workers per the `orca-coordinator` skill, with pi for small bounded slices, one disjoint set of files per worker. Workers commit on their own branches, never on the branch the run started from; merge each into `toilet-audit`. As you create each worker's worktree and branch, append a `<path><TAB><branch>` line to `.toilet/created`.
+For a large repo, split the work across Orca workers per the `orca-coordinator` skill, one disjoint set of files per worker. Workers commit on their own branches, never on the branch the run started from; merge each into `toilet-audit`. As you create each worker's worktree and branch, append a `<path><TAB><branch>` line to `.toilet/created`.
 
 ## 13. Clean up, then report
 

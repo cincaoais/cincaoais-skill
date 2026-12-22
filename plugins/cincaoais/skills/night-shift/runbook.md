@@ -15,7 +15,7 @@ LATEST_START=<YYYY-MM-DD HH:MM, after which starting would do harm or be pointle
 ## Steps
 | # | Do | Who (first choice, then fallback) | Finished when |
 |---|---|---|---|
-| 1 | <one deliverable> | <pi, then ...> | <a command and the output that proves it> |
+| 1 | <one deliverable> | <worker and model, then ...> | <a command and the output that proves it> |
 
 Start no new step after: <YYYY-MM-DD HH:MM, or how long after the start>
 

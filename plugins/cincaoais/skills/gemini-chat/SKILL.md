@@ -99,11 +99,11 @@ new report. Paste the report into a new chat and follow up there.
 | Choice | Worker | Session |
 |---|---|---|
 | First | Antigravity `gemini-4-hydrogen-medium`; `gemini-4-neon-high` for hard topics | up to 8 turns |
-| Fallback | pi | up to 5 turns, file-based: each turn read only the latest answer and the notes file, append to the notes file, then write the next question |
+| Fallback | The light worker (`orca-coordinator` section 7) | up to 5 turns, file-based: each turn read only the latest answer and the notes file, append to the notes file, then write the next question |
 | Last | Claude Code Sonnet subagent | only after the user says yes for this run |
 
 - One worker runs all topics, one after another. Parallel workers collide on the lock and exit 11.
-- A single question with no follow-up goes to pi.
+- Claude Code runs a single question with no follow-up itself.
 - Put the absolute paths of both scripts and of every prompt and output file in the worker's spec,
   with the Git Bash path; workers do not load this skill. The coordinator reads only the notes file.
 - When Claude Code or a worker ran `agent-chrome.sh start` itself, Chrome stays open between calls. The spec tells

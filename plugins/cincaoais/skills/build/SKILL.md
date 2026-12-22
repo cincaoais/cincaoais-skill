@@ -41,14 +41,15 @@ following orca-coordinator. Changes that depend on each other's code are one tic
 Give one reviewer to every deliverable that changes code or numbers. Write a patch file from
 `git diff HEAD` plus the untracked files.
 
-1. Pre-checks: pi workers run every acceptance command and save each output to a file.
-2. Review: a Neon reviewer reads the patch and those outputs. When it needs more evidence, it does
-   not run the work or dispatch workers itself. It sends `ask` with a `Requested checks` list, then
-   ends its turn. Each item gives the target (file:line or command), what to run or check, the
-   suspicion it tests, the evidence that would settle it, and a suggested worker: pi by default,
-   Hydrogen only when the check needs judgement.
-3. Dispatch: Claude Code turns each item into a spec, dispatches the workers, and replies to the
-   `ask` with the output paths. Orca wakes the reviewer with its context intact.
+1. Pre-checks: Claude Code runs every acceptance command itself, in one script, and saves each output to a file.
+2. Plan the checks: a Neon reviewer reads the patch and those outputs first. It does not run the work or dispatch
+   workers itself. It sends one `ask` with a `Requested checks` list, most dangerous first, then ends its turn. If
+   reading settles everything, it skips the `ask`. Each item gives the target (file:line or command), what to run or
+   check, the suspicion it tests, the evidence that would settle it, and whether that takes a command or judgement.
+   Say in its spec: Orca may answer an `ask` at once with "Your coordinator stopped without answering". That notice is
+   automatic, so end your turn and wait for the real reply.
+3. Run the checks: Claude Code runs those a command can settle, in one script, and sends those that need judgement to
+   one Helium worker. Reply to the `ask` with the output paths as soon as they are in, before fixing anything.
 4. Verdict: put this format in the reviewer's spec. PASS means no critical or high finding. The file starts as
    `Verdict: FAIL` and becomes PASS only as the last edit, so an unfinished review never reads as a pass.
 
@@ -64,9 +65,9 @@ Give one reviewer to every deliverable that changes code or numbers. Write a pat
    The reviewer runs `bash ${CLAUDE_SKILL_DIR}/check-review.sh <review-file>` (give it the
    absolute path) and fixes the file until it passes. Run it again yourself before you read the verdict.
 
-At most two rounds of requested checks, with at most five items each; after that the reviewer gives
-its verdict on the evidence it has. FAIL goes back to the builder as a fix task, and a fresh reviewer
-checks the fix. At most two fix rounds, then report to the user.
+Do not edit the files under review until the verdict is in; try a fix in a copy. One round of requested checks, with at
+most five items; after that the reviewer gives its verdict on the evidence it has. FAIL goes back to the builder as a fix
+task, and a fresh reviewer checks only the diff of that fix. If that fails too, stop and report to the user.
 
 ## 6. Verify, never trust
 

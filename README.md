@@ -11,7 +11,7 @@ Personal agent skills in one plugin, `cincaoais`.
 
 ## Skills
 
-- `orca-coordinator` — Claude Code coordinates Orca workers: pi builds and does the light tasks, Gemini on Antigravity reviews.
+- `orca-coordinator` — Claude Code coordinates Orca workers and runs the simple checks; Sonnet on Antigravity builds, Gemini on Antigravity reviews and reads, and pi is an optional light worker.
 - `build` — build a feature: research, develop, review, verify, clean up.
 - `night-shift` — plan, schedule, run and close out work that runs while nobody is watching, and pick it up again after a usage limit.
 - `toilet` — remove comments, stale docs and specs so agents read the code. Levels `low` to `max`; `high` turns agent instructions into lints, tests and hooks, and `max` adds a blinded eval of what's left. Asks for a level if you don't give one.
