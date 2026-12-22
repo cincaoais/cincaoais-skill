@@ -3,11 +3,13 @@ set -uo pipefail
 input=$(cat)
 case "$input" in *worker-start*) ;; *) exit 0 ;; esac
 cmd=$(jq -r '.tool_input.command // ""' <<<"$input" 2>/dev/null) || cmd="$input"
+ps=$(jq -r 'if .tool_name == "PowerShell" then 1 else 0 end' <<<"$input" 2>/dev/null) || ps=0
 problems=""
 while IFS= read -r line; do
   read -ra w <<<"$line"
   n=${#w[@]} i=-1
-  case "${w[0]##*[/\\]}" in orca|orca.exe|orca.cmd) ;; *) continue ;; esac
+  exe="${w[0]:-}"
+  case "$exe" in '$'*) ;; *) case "${exe##*[/\\]}" in orca|orca.exe|orca.cmd) ;; *) continue ;; esac ;; esac
   for ((k = 1; k < n - 1; k++)); do
     if [ "${w[k]}" = orchestration ] && [ "${w[k+1]}" = worker-start ]; then i=$k; break; fi
   done
@@ -29,7 +31,7 @@ while IFS= read -r line; do
   if [ "$spec" = 0 ]; then
     problems+="orca worker-start needs --spec-file <path>: write the spec (target, change, files owned, acceptance) to a file and pass the file instead of --spec text."$'\n'
   fi
-done < <(printf '%s' "$cmd" | awk -f "$(dirname "$0")/segments.awk")
+done < <(printf '%s' "$cmd" | awk -v ps="$ps" -f "$(dirname "$0")/segments.awk")
 [ -z "$problems" ] && exit 0
 printf '%s' "$problems" >&2
 exit 2

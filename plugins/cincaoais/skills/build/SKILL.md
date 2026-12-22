@@ -13,8 +13,8 @@ Work the feature like a ticket. Each phase ends with evidence, not a claim.
 
 ## 1. Load both skills
 
-Invoke the `pstack:poteto-mode` skill and the `orca-coordinator` skill at the start, and keep both
-active for every phase. Follow orca-coordinator for worker choice, task sizing and the plan gate.
+Invoke the `pstack:poteto-mode` skill and the `orca-coordinator` skill at the start, unless this session
+already loaded them, and keep both active for every phase. Follow orca-coordinator for worker choice, task sizing and the plan gate.
 
 ## 2. Frame
 
@@ -34,7 +34,7 @@ Get enough evidence to choose an approach and state the acceptance criteria.
 ## 4. Plan and develop
 
 Make one ticket per deliverable, with disjoint files per builder, and dispatch one builder per ticket,
-following orca-coordinator.
+following orca-coordinator. Changes that depend on each other's code are one ticket.
 
 ## 5. Review before verify
 
@@ -49,7 +49,18 @@ Give one reviewer to every deliverable that changes code or numbers. Write a pat
    Hydrogen only when the check needs judgement.
 3. Dispatch: Claude Code turns each item into a spec, dispatches the workers, and replies to the
    `ask` with the output paths. Orca wakes the reviewer with its context intact.
-4. Verdict: each finding cites its evidence, a command with its output or the file:line it read.
+4. Verdict: put this format in the reviewer's spec. PASS means no critical or high finding. The file starts as
+   `Verdict: FAIL` and becomes PASS only as the last edit, so an unfinished review never reads as a pass.
+
+   ```
+   Verdict: PASS|FAIL
+   ## Findings
+   - <critical|high|medium|low> <path>:<line> <what is wrong>. Evidence: <command and its output, or what the line says>
+   ## Commands run
+   - <command> -> <file with its output>
+   ```
+
+   Findings holds only such lines, with details indented below them: no subheadings and no tables.
    The reviewer runs `bash ${CLAUDE_SKILL_DIR}/check-review.sh <review-file>` (give it the
    absolute path) and fixes the file until it passes. Run it again yourself before you read the verdict.
 
@@ -59,13 +70,24 @@ checks the fix. At most two fix rounds, then report to the user.
 
 ## 6. Verify, never trust
 
-Run the acceptance commands yourself and open outputs at their exact paths. Send weird results back
+Run the acceptance commands yourself and open outputs at their exact paths. When the repo has no tests,
+run the changed thing on one real case and save the output; do not report "no tests" as a pass. Send weird results back
 instead of fixing them yourself. Have a second worker recompute critical numbers independently.
 
 ## 7. Clean up
 
 Invoke the `toilet` skill at level `medium`, scoped to the files this build touched.
 
-## 8. Report
+## 8. Finish and report
 
-Per ticket: outcome and evidence.
+- Commit only when the user has asked for it. Offer it otherwise, naming the branch and the files. If the repo ships a
+  version number that users update by, bump it in the same commit.
+- Push, merge, publish or restart a live program only when the user asks for that step.
+
+End with a summary the user can act on without reading anything else, in plain words:
+
+- **Done:** each ticket, its outcome and evidence.
+- **Not done:** what is left, and what was not tested.
+- **Needs you:** each decision or manual step, or "nothing".
+- **Safe to close?** Yes or no. Say no while a worker, background job, open browser or uncommitted change depends on
+  this session, and name it.

@@ -3,6 +3,7 @@ set -uo pipefail
 input=$(cat)
 case "$input" in *commit*) ;; *) exit 0 ;; esac
 cmd=$(jq -r '.tool_input.command // ""' <<<"$input" 2>/dev/null) || cmd="$input"
+ps=$(jq -r 'if .tool_name == "PowerShell" then 1 else 0 end' <<<"$input" 2>/dev/null) || ps=0
 dir=$(jq -r '.cwd // ""' <<<"$input" 2>/dev/null)
 [ -n "$dir" ] && [ -d "$dir" ] || dir=$PWD
 SEGMENTS="$(cd "$(dirname "$0")/../../hooks" && pwd)/segments.awk"
@@ -33,23 +34,29 @@ while IFS= read -r line; do
   n=${#w[@]}
   [ "$n" -gt 0 ] || continue
   case "${w[0]##*[/\\]}" in
-    cd|pushd|Set-Location|sl) dir=$(resolve "$dir" "${w[1]:-$HOME}"); continue ;;
+    cd|pushd|Set-Location|sl)
+      k=1; while [[ "${w[k]:-}" == -?* ]]; do k=$((k + 1)); done
+      dir=$(resolve "$dir" "${w[k]:-$HOME}"); continue ;;
     git|git.exe) ;;
     *) continue ;;
   esac
-  gdir=$dir k=1
+  gdir=$dir k=1 repo=""
   while [ "$k" -lt "$n" ]; do
     case "${w[k]}" in
       -C) gdir=$(resolve "$gdir" "${w[k+1]:-.}"); k=$((k + 2)) ;;
-      -c) k=$((k + 2)) ;;
+      --git-dir) repo=$(resolve "$gdir" "${w[k+1]:-.}"); k=$((k + 2)) ;;
+      --git-dir=*) repo=$(resolve "$gdir" "${w[k]#*=}"); k=$((k + 1)) ;;
+      -c|--work-tree|--namespace|--config-env) k=$((k + 2)) ;;
       -*) k=$((k + 1)) ;;
       *) break ;;
     esac
   done
   [ "${w[k]:-}" = commit ] || continue
   case " ${w[*]:k} " in *" --help "*|*" -h "*) continue ;; esac
+  repo=${repo%[/\\]}
+  case "$repo" in *[/\\].git) gdir=${repo%[/\\].git} ;; esac
   check "$gdir"
-done < <(printf '%s' "$cmd" | awk -f "$SEGMENTS")
+done < <(printf '%s' "$cmd" | awk -v ps="$ps" -f "$SEGMENTS")
 [ -z "$problems" ] && exit 0
 printf '%s' "$problems" | sort -u >&2
 exit 2
