@@ -38,20 +38,32 @@ following orca-coordinator. Changes that depend on each other's code are one tic
 
 ## 5. Review before verify
 
-Give one reviewer to every deliverable that changes code or numbers. Write a patch file from
-`git diff HEAD` plus the untracked files.
+Every deliverable that changes code or numbers gets one Neon reviewer, and only that reviewer gives the verdict. Write a
+patch file from `git diff HEAD` plus the untracked files. Under about 300 changed lines, Neon reviews alone: skip step 2.
 
 1. Pre-checks: Claude Code runs every acceptance command itself, in one script, and saves each output to a file.
-2. Plan the checks: a Neon reviewer reads the patch and those outputs first. It does not run the work or dispatch
-   workers itself. It sends one `ask` with a `Requested checks` list, most dangerous first, then ends its turn. If
-   reading settles everything, it skips the `ask`. Each item gives the target (file:line or command), what to run or
-   check, the suspicion it tests, the evidence that would settle it, and whether that takes a command or judgement.
-   Say in its spec: Orca may answer an `ask` at once with "Your coordinator stopped without answering". That notice is
-   automatic, so end your turn and wait for the real reply.
-3. Run the checks: Claude Code runs those a command can settle, in one script, and sends those that need judgement to
-   one Helium worker. Reply to the `ask` with the output paths as soon as they are in, before fixing anything.
-4. Verdict: put this format in the reviewer's spec. PASS means no critical or high finding. The file starts as
-   `Verdict: FAIL` and becomes PASS only as the last edit, so an unfinished review never reads as a pass.
+2. Split: mark the parts of the patch that touch orders, money, data loss or security. Those are Neon's. Give the other
+   parts and the tests to up to three finders, one part each; orca-coordinator section 2 says which workers. Start Neon
+   and the finders together. A finder reads its part and the code that part touches, runs nothing, and writes one file
+   with three lists:
+   - Possible bugs: severity, `path:line`, the input that triggers it, the lines quoted, and what would settle it.
+   - Checked and found fine.
+   - Not checked.
+
+   In a fix round, a finder also answers for each earlier finding in its part: is it fixed, and did the fix break anything?
+3. Plan the checks: Neon reads its parts of the patch and the outputs, and hunts for bugs there. It does not run the work
+   or dispatch workers itself. It sends one `ask` with a `Requested checks` list, most dangerous first, then ends its
+   turn. Each item gives the target (file:line or command), what to run or check, the suspicion it tests, the evidence
+   that would settle it, and whether that takes a command or judgement. In a split review it always sends the `ask`,
+   even with an empty list, because the reply brings the finders' files. Alone, it skips the `ask` if reading settles
+   everything. Say in its spec: Orca may answer an `ask` at once with "Your coordinator stopped without answering". That
+   notice is automatic, so end your turn and wait for the real reply.
+4. Run the checks: Claude Code runs those a command can settle, from Neon's list and the finders' files, in one script,
+   and sends those that need judgement to one more worker of the finder kind. Reply to the `ask` with the paths of the outputs and the
+   finders' files as soon as they are in, before fixing anything.
+5. Verdict: Neon confirms or rejects each possible bug from the finders, opening code only at the lines they cite, and
+   spot-checks one "found fine" item per finder. Put this format in its spec. PASS means no critical or high finding. The
+   file starts as `Verdict: FAIL` and becomes PASS only as the last edit, so an unfinished review never reads as a pass.
 
    ```
    Verdict: PASS|FAIL
@@ -66,8 +78,8 @@ Give one reviewer to every deliverable that changes code or numbers. Write a pat
    absolute path) and fixes the file until it passes. Run it again yourself before you read the verdict.
 
 Do not edit the files under review until the verdict is in; try a fix in a copy. One round of requested checks, with at
-most five items; after that the reviewer gives its verdict on the evidence it has. FAIL goes back to the builder as a fix
-task, and a fresh reviewer checks only the diff of that fix. If that fails too, stop and report to the user.
+most five items from Neon; after that the reviewer gives its verdict on the evidence it has. FAIL goes back to the
+builder as a fix task, and a fresh reviewer checks only the diff of that fix. If that fails too, stop and report to the user.
 
 ## 6. Verify, never trust
 

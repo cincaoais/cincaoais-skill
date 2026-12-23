@@ -11,7 +11,7 @@ Invoke Orca's `orchestration` skill and run `orca skills get orchestration` befo
 
 ## 1. Roles
 
-Claude Code is the only coordinator. It plans, writes self-contained specs, runs every command or test that has a clear answer, answers worker questions, verifies results and decides. None of that goes to a worker. It does not build. Gemini on Antigravity reviews, reads and takes mid-level tasks. Sonnet on Antigravity builds when it has quota. The reviewer is always a different vendor from Claude.
+Claude Code is the only coordinator. It plans, writes self-contained specs, runs every command or test that has a clear answer, answers worker questions, verifies results and decides. None of that goes to a worker. It does not build. Gemini on Antigravity reviews, reads and takes mid-level tasks. Sonnet on Antigravity builds when it has quota. The reviewer who gives the verdict is always a different vendor from Claude; Sonnet may only help it as a finder.
 
 Claude reads at most 2-3 source files itself, plus sizes and listings to plan the split; bigger reads go to a scout worker.
 
@@ -23,9 +23,10 @@ Run `agy models` once per run and use its full ids, level included; the ids belo
 |---|---|---|
 | Commands, tests and checks with a clear answer | Claude Code itself, as one script that saves its output | None: this is the coordinator's own work |
 | A very light, fast job that needs no judgement | The light worker, section 7 | `gemini-helium-low` |
-| Reading: scouts, digests, mapper cards. Checks that need judgement | `gemini-helium-medium` | `gemini-4-hydrogen-medium` |
+| Reading: scouts, digests, mapper cards | `gemini-helium-medium` | `gemini-4-hydrogen-medium` |
 | Code changes | `claude-sonnet-5-5-medium`; `-high` for tricky logic, risk or execution code | `gemini-4-hydrogen-high`, then the light worker with the types, signatures and edge cases written out |
 | Gemini chat research | Per the `gemini-chat` skill's "Who runs it" table | |
+| Finders in a split review (`build` section 5), and review checks that need judgement | `claude-sonnet-5-5-medium` | Claude Code Sonnet: `--agent claude --model claude-sonnet-5-6 --effort medium`, two at most because it spends the coordinator's own quota; then `gemini-helium-medium` |
 | Every review and audit | `gemini-4-neon-medium` for a small change, `-high` for a large one or risk code. Use `-xhigh` only when the user asks: others run the checks, so the reviewer only directs and judges. Not `gemini-pro-orchestrator-neon`: its internal Neon-to-Hydrogen handoff spends tokens and loses context | `gemini-4-carbon-high`, then the light worker with a smaller scope |
 
 - Neon, Carbon, Hydrogen and Helium share the Gemini bucket, and the user wants it to last. Run what you can yourself, give one worker several small jobs of the same kind, and use the lowest level that fits.
@@ -33,7 +34,7 @@ Run `agy models` once per run and use its full ids, level included; the ids belo
 - "Individual quota reached" is bucket-wide: skip that bucket and take the first fallback outside it.
 - Never repeat a failed start unchanged: fix the cause or take the next fallback.
 - If only the light worker is left for a review, give it one file or diff hunk at a time and say the review was weaker. Use freebuff only when the user names it; it allows one session at a time.
-- For a wide review, split it by file or diff section: Neon on risky sections, Helium on small bounded ones, in parallel.
+- Split a review of more than about 300 changed lines: Neon takes the risky parts and the verdict, finders take the rest, all started together. Prefer finders outside the Gemini bucket, so Neon can spend more there.
 - Only Claude Code dispatches workers. A reviewer that needs more evidence sends its requested checks with `ask`; the `build` skill has the steps.
 - The user's latest word on availability wins. "Antigravity ran out" means none of its models. If nothing is left for a task, report it blocked.
 
@@ -74,6 +75,7 @@ When building a feature, the review and verify steps live in the `build` skill.
 Start it with `--agent pi`, and `--model` only when the user names one. It costs API credit and the user may remove it, so nothing may depend on it. If `pi` is not installed or the user says no pi, take the next choice in section 2.
 
 - Use it for a very light, fast job with nothing to decide, such as one small text edit or one short file to summarize. Use it for bigger work only when Antigravity is out of usage.
+- In a split review it may answer one small question per worker, such as "is this earlier finding fixed?" or "would this test still pass without the fix?". Its answer is a hint: Neon or Claude Code confirms it.
 - Never give it the coordinator's work: planning, running checks or verifying.
 - Its context is small, and a worker that runs out stalls without sending `worker_done`. Keep its reading under about 100 KB. To extend a large file, have it write a new file that imports the old one, at most 150 lines per append.
 - After each start, `worker-read` it; its last line shows its context use, such as `53.7%/128k`. Idle at 0%: nudge with the spec path and task/dispatch IDs. Stalled or provider error: under 70%, send "write the report now from what you have" with the missing sections; over 70%, `worker-stop`, keep partial output, and dispatch a continuation from those files.
