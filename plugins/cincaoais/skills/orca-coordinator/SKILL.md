@@ -26,7 +26,8 @@ Run `agy models` once per run and use its full ids, level included; the ids belo
 | Reading: scouts, digests, mapper cards | `gemini-helium-medium` | `gemini-4-hydrogen-medium` |
 | Code changes | `claude-sonnet-5-5-medium`; `-high` for tricky logic, risk or execution code | `gemini-4-hydrogen-high`, then the light worker with the types, signatures and edge cases written out |
 | Gemini chat research | Per the `gemini-chat` skill's "Who runs it" table | |
-| Finders in a split review (`build` section 5), and review checks that need judgement | `claude-sonnet-5-5-medium` | Claude Code Sonnet: `--agent claude --model claude-sonnet-5-6 --effort medium`, two at most because it spends the coordinator's own quota; then `gemini-helium-medium` |
+| Finders in a split review (`build` section 5) | `claude-sonnet-5-5-medium` | Claude Code Sonnet: `--agent claude --model claude-sonnet-5-6 --effort medium`, two at most because it spends the coordinator's own quota. After that no finders: Neon reviews alone |
+| Review checks that need judgement | `claude-sonnet-5-5-medium` | Claude Code Sonnet as above, then `gemini-helium-medium` |
 | Every review and audit | `gemini-4-neon-medium` for a small change, `-high` for a large one or risk code. Use `-xhigh` only when the user asks: others run the checks, so the reviewer only directs and judges. Not `gemini-pro-orchestrator-neon`: its internal Neon-to-Hydrogen handoff spends tokens and loses context | `gemini-4-carbon-high`, then the light worker with a smaller scope |
 
 - Neon, Carbon, Hydrogen and Helium share the Gemini bucket, and the user wants it to last. Run what you can yourself, give one worker several small jobs of the same kind, and use the lowest level that fits.
@@ -34,7 +35,7 @@ Run `agy models` once per run and use its full ids, level included; the ids belo
 - "Individual quota reached" is bucket-wide: skip that bucket and take the first fallback outside it.
 - Never repeat a failed start unchanged: fix the cause or take the next fallback.
 - If only the light worker is left for a review, give it one file or diff hunk at a time and say the review was weaker. Use freebuff only when the user names it; it allows one session at a time.
-- Split a review of more than about 300 changed lines: Neon takes the risky parts and the verdict, finders take the rest, all started together. Prefer finders outside the Gemini bucket, so Neon can spend more there.
+- Split a review of more than about 300 changed lines: Neon takes the risky parts and the verdict, finders take the rest, all started together. Never use a Gemini model as a finder: it spends the bucket the split is meant to save.
 - Only Claude Code dispatches workers. A reviewer that needs more evidence sends its requested checks with `ask`; the `build` skill has the steps.
 - The user's latest word on availability wins. "Antigravity ran out" means none of its models. If nothing is left for a task, report it blocked.
 

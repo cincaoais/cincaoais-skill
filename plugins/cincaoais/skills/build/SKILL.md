@@ -39,14 +39,16 @@ following orca-coordinator. Changes that depend on each other's code are one tic
 ## 5. Review before verify
 
 Every deliverable that changes code or numbers gets one Neon reviewer, and only that reviewer gives the verdict. Write a
-patch file from `git diff HEAD` plus the untracked files. Under about 300 changed lines, Neon reviews alone: skip step 2.
+patch file from `git diff HEAD` plus the untracked files. Under about 300 changed lines, or when no
+Sonnet is available for finders, Neon reviews alone: skip step 2.
 
 1. Pre-checks: Claude Code runs every acceptance command itself, in one script, and saves each output to a file.
 2. Split: mark the parts of the patch that touch orders, money, data loss or security. Those are Neon's. Give the other
    parts and the tests to up to three finders, one part each; orca-coordinator section 2 says which workers. Start Neon
    and the finders together. A finder reads its part and the code that part touches, runs nothing, and writes one file
    with three lists:
-   - Possible bugs: severity, `path:line`, the input that triggers it, the lines quoted, and what would settle it.
+   - Possible bugs: at most five, medium or higher, most dangerous first. Each has its severity, `path:line`, the input
+     that triggers it, the lines quoted, and what would settle it. End with how many more it left out.
    - Checked and found fine.
    - Not checked.
 
@@ -59,8 +61,8 @@ patch file from `git diff HEAD` plus the untracked files. Under about 300 change
    everything. Say in its spec: Orca may answer an `ask` at once with "Your coordinator stopped without answering". That
    notice is automatic, so end your turn and wait for the real reply.
 4. Run the checks: Claude Code runs those a command can settle, from Neon's list and the finders' files, in one script,
-   and sends those that need judgement to one more worker of the finder kind. Reply to the `ask` with the paths of the outputs and the
-   finders' files as soon as they are in, before fixing anything.
+   and sends those that need judgement to one more worker (orca-coordinator section 2). Reply to the `ask` with the
+   paths of the outputs and the finders' files as soon as they are in, before fixing anything.
 5. Verdict: Neon confirms or rejects each possible bug from the finders, opening code only at the lines they cite, and
    spot-checks one "found fine" item per finder. Put this format in its spec. PASS means no critical or high finding. The
    file starts as `Verdict: FAIL` and becomes PASS only as the last edit, so an unfinished review never reads as a pass.
@@ -76,6 +78,9 @@ patch file from `git diff HEAD` plus the untracked files. Under about 300 change
    Findings holds only such lines, with details indented below them: no subheadings and no tables.
    The reviewer runs `bash ${CLAUDE_SKILL_DIR}/check-review.sh <review-file>` (give it the
    absolute path) and fixes the file until it passes. Run it again yourself before you read the verdict.
+
+Before you accept a PASS, check each low finding in Neon's risky parts yourself, with a command where one can settle it.
+If it can lose money, data or control of an open position, or open a security hole, treat the verdict as FAIL.
 
 Do not edit the files under review until the verdict is in; try a fix in a copy. One round of requested checks, with at
 most five items from Neon; after that the reviewer gives its verdict on the evidence it has. FAIL goes back to the
