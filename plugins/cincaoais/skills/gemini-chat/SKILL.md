@@ -24,8 +24,9 @@ out, the research goes on without it.
 
 - Orca running, and `jq` on PATH. The scripts and the plugin hooks need it.
 - Sign in to Google in a Gemini tab of Orca's browser. Only the user can sign in.
-- For Deep Research and the fallback: `npm i -g chrome-devtools-mcp` (provides the `chrome-devtools` command), then run
-  `agent-chrome.sh start` and ask the user to sign in to Google in the window it opens.
+- For Deep Research and the fallback, run `npm i -g --prefix "$env:APPDATA\npm" chrome-devtools-mcp` in PowerShell. It
+  provides the `chrome-devtools` command; without `--prefix`, nvm's launcher breaks the JavaScript the scripts send. Then
+  run `agent-chrome.sh start` and ask the user to sign in to Google in the window it opens.
 
 ## Commands
 

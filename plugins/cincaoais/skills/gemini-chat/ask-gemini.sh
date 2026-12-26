@@ -536,7 +536,7 @@ if [ "$ONLY" != chrome ]; then
   echo "ask-gemini: the Orca browser is not usable; falling back to the agent Chrome" >&2
 fi
 
-command -v chrome-devtools >/dev/null || die 6 "fallback needs chrome-devtools: npm i -g chrome-devtools-mcp"
+command -v chrome-devtools >/dev/null || die 6 'fallback needs chrome-devtools; in PowerShell run: npm i -g --prefix "$env:APPDATA\npm" chrome-devtools-mcp'
 if ! curl -s --max-time 2 "http://127.0.0.1:$PORT/json/version" >/dev/null; then
   STARTED_CHROME=true
   bash "$HERE/agent-chrome.sh" start >/dev/null || die 6 "could not start the agent Chrome"
