@@ -35,6 +35,7 @@ run checkout a.txt; mkdir "$R/checkout/.git"
 run unfinished a.txt; rm "$R/unfinished/REPORT.md"
 find "$R" -exec touch -d '8 days ago' {} +
 run fresh a.txt
+run studied frame.md answer.md notes.md; find "$R/studied" -exec touch -d '8 days ago' {} +
 
 list() { bash "$HERE/old-runs.sh" "$T/repo" "$@" > "$T/out" 2>&1; rc=$?; }
 says() { grep -qE "^$1"$'\t'"[0-9.]+"$'\t'"$2" "$T/out"; }
@@ -51,6 +52,7 @@ check "keeps the folders its own report points to" 'says KEEP "folders/evidence/
 check "understands a Windows path in a note" 'says KEEP "slashes/evidence/x.bin"'
 check "handles a run name with special characters" 'says KEEP "c[+][+]/evidence/x.bin"'
 check "keeps the log and the done mark of a finished night-shift run" 'says KEEP "night/log.tsv" && says KEEP "night/done" && says DELETE "night/raw.log"'
+check "keeps the frame and answer of a research run" 'says KEEP "studied/frame.md" && says KEEP "studied/answer.md" && says DELETE "studied/notes.md"'
 check "skips a night-shift run that never finished" 'says SKIP "halted" && ! grep -q "halted/" "$T/out"'
 check "skips a run a scheduled job names" 'says SKIP "scheduled"$'"'\t'"'"a scheduled job" && ! grep -q "scheduled/" "$T/out"'
 check "skips a run that holds a git checkout" 'says SKIP "checkout" && ! grep -q "checkout/" "$T/out"'

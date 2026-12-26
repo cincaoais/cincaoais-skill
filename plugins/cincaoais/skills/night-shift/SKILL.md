@@ -18,7 +18,8 @@ A run is one folder, `.cincaoais/<run>/` unless the user names another: `RUN.md`
 
 ## Schedule a run
 
-1. Copy `${CLAUDE_SKILL_DIR}/runbook.md` to `<run folder>/RUN.md` and fill in every blank. Keep it to one page. Dates
+1. Copy `${CLAUDE_SKILL_DIR}/runbook.md` to `<run folder>/RUN.md` and fill in every blank: the goal in the user's words,
+   what is out of scope, and a finish line that can be checked. Keep it to one page. Dates
    and times go only in the lines that ask for them, so a new date is one edit.
 2. Ask the user now about anything the run would have to ask later: choices, live actions, spending, sign-ins.
 3. Check that every input exists. If an input comes from another run, give the step to take when that run failed.
@@ -38,12 +39,14 @@ A runbook without a `START=` line was not written for this skill: follow its own
    - `RESUME`: read the log, check that the last logged step really finished, and continue after it.
    - `STOP <reason>`: change nothing and end. If the reason is that it is too late, write that in `REPORT.md` first. In
      the other cases the run is still planned, belongs to another session or has its report already.
-2. Load the skills the steps need, such as `cincaoais:build` or `cincaoais:orca-coordinator`. Their questions to the
-   user are answered by `RUN.md`. If it has no answer, take the choice that is easiest to undo and log it. If none can
-   be undone, skip that step and put it under "Needs you".
+2. Load the skills the steps need, such as `cincaoais:build`, `cincaoais:research` or `cincaoais:orca-coordinator`. Their
+   questions to the user are answered by `RUN.md`. If it has no answer, take the choice that is easiest to undo and log it. If none can
+   be undone, skip that step and put it under "Needs you". Do the same with any choice that would change the goal, scope
+   or finish line, even if it is easy to undo.
 3. After each step run `night-shift.sh log <run folder> "<step>" "<result>" "<evidence path>"`. It adds the time, so never
    type one yourself.
 4. When `RUN.md` disagrees with the code, a file or the live state, trust what you can check now and log the difference.
+   That corrects facts; the goal, scope and finish line never change during a run.
 5. Save a check's whole output to a file and read its exit code. Never pipe a check into `tail` or `head`: that hides a
    failure.
 6. When a worker's quota runs out, take the step's fallback at once and log it. Do not wait for a reset.

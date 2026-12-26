@@ -80,8 +80,8 @@ bash "${CLAUDE_SKILL_DIR}/old-runs.sh" <repo>
 ```
 
 It offers files only from runs that have a `REPORT.md`, have not changed for 7 days, hold no git checkout and are named
-by no scheduled job. It keeps each run's runbook and report, and every file that a report, a memory note, a committed
-file or another run still points to. Show the user the `SKIP` and `TOTAL` lines and the largest files with the
+by no scheduled job. It keeps each run's runbook, report, `frame.md` and `answer.md`, and every file that a report, a
+memory note, a committed file or another run still points to. Show the user the `SKIP` and `TOTAL` lines and the largest files with the
 inventory. After their OK, back up and delete only the `DELETE` paths, which are relative to `.cincaoais/`, then the
 folders that leaves empty. A skipped run stays unless the user names it. Do not
 shorten the files that stay there: they are records.

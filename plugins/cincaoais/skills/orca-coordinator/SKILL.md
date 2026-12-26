@@ -11,13 +11,13 @@ Invoke Orca's `orchestration` skill and run `orca skills get orchestration` befo
 
 ## 1. Roles
 
-Claude Code is the only coordinator. It plans, writes self-contained specs, runs every command or test that has a clear answer, answers worker questions, verifies results and decides. None of that goes to a worker. It does not build. Gemini on Antigravity reviews, reads and takes mid-level tasks. Sonnet on Antigravity builds when it has quota. The reviewer who gives the verdict is always a different vendor from Claude; Sonnet may only help it as a finder.
+Claude Code is the only coordinator. It plans, writes self-contained specs, runs every command or test that has a clear answer, answers worker questions, verifies results and decides. None of that goes to a worker. It does not build. Gemini on Antigravity reviews, reads and takes mid-level tasks. Sonnet on Antigravity builds when it has quota. Whoever judges the work is from a different vendor than whoever did it. Vendor means who made the model, not which harness runs it: Gemini judges what Claude did, with Sonnet only as a finder, and Sonnet judges what Gemini did.
 
 Claude reads at most 2-3 source files itself, plus sizes and listings to plan the split; bigger reads go to a scout worker.
 
 ## 2. Pick the worker agent and model
 
-Run `agy models` once per run and use its full ids, level included; the ids below are Dec 2026 examples. Start them with `--agent antigravity --model <id>`. Antigravity meters two separate buckets, Gemini and Claude/GPT. Before planning on a bucket, probe it with one tiny call, `agy -p "Reply OK" --model <id>`, and plan without it if that fails. Skip the probe when the user has said it is out.
+Run `agy models` once per run and use its full ids, level included; the ids below are Dec 2026 examples. Start them with `--agent antigravity --model <id>`. Antigravity meters two separate buckets, Gemini and Claude/GPT. Before planning, read what each plan has left: `agy usage` for both buckets, and `orca account list --json | jq .result.rateLimits.claude` for Claude Code, where `usedPercent` is what is gone. Print nothing else from that JSON: it holds account emails. Among workers good enough for the job, use the plan with the most left; when it is close, take the table's first choice.
 
 | Task | First choice | Fallback |
 |---|---|---|
@@ -28,7 +28,8 @@ Run `agy models` once per run and use its full ids, level included; the ids belo
 | Gemini chat research | Per the `gemini-chat` skill's "Who runs it" table | |
 | Finders in a split review (`build` section 5) | `claude-sonnet-5-5-medium` | Claude Code Sonnet: `--agent claude --model claude-sonnet-5-6 --effort medium`, two at most because it spends the coordinator's own quota. After that no finders: Neon reviews alone |
 | Review checks that need judgement | `claude-sonnet-5-5-medium` | Claude Code Sonnet as above, then `gemini-helium-medium` |
-| Every review and audit | `gemini-4-neon-medium` for a small change, `-high` for a large one or risk code. Use `-xhigh` only when the user asks: others run the checks, so the reviewer only directs and judges. Not `gemini-pro-orchestrator-neon`: its internal Neon-to-Hydrogen handoff spends tokens and loses context | `gemini-4-carbon-high`, then the light worker with a smaller scope |
+| Judging what Gemini did: its research, Gemini chat included, and its code | `claude-sonnet-5-5-medium`; `-high` for risk code. Keep about a fifth of Antigravity's Claude/GPT bucket back for this | Claude Code Sonnet as above, then `gemini-4-neon-medium` with a note that the check was weaker |
+| Every other review and audit | `gemini-4-neon-medium` for a small change, `-high` for a large one or risk code. Use `-xhigh` only when the user asks: others run the checks, so the reviewer only directs and judges. Not `gemini-pro-orchestrator-neon`: its internal Neon-to-Hydrogen handoff spends tokens and loses context | `gemini-4-carbon-high`, then the light worker with a smaller scope |
 
 - Neon, Carbon, Hydrogen and Helium share the Gemini bucket, and the user wants it to last. Run what you can yourself, give one worker several small jobs of the same kind, and use the lowest level that fits.
 - Unavailable, a missing id, or NOT_FOUND at `worker-start`: drop one step down the fallback. NOT_FOUND mid-run: section 6 first.
@@ -43,13 +44,13 @@ Run `agy models` once per run and use its full ids, level included; the ids belo
 
 - One clear deliverable and one kind of job per worker: read, build or test. Workers given two kinds stalled before writing anything.
 - One output file per worker, started within the first few tool calls and written one section at a time.
-- Big syntheses are map-reduce: mappers each write a card of at most 15 KB; each reducer merges at most 6 cards; add levels until one report is left.
+- Big syntheses are map-reduce: mappers each write a card of at most 15 KB; each reducer merges at most 6 cards; add levels until one report is left. Merged research keeps the source of every claim.
 - When sizes or boundaries are unknown, one scout reports sizes and split points first; the coordinator writes the mapper specs.
 - Start independent workers together, up to Orca's concurrency, and the next wave as they return.
 
 ## 4. Specs
 
-Write each spec to `.cincaoais/<run>/specs/<item>.md` and start the worker with `--environment local --spec-file <absolute path>`. It says target, change, files owned, acceptance, and the absolute output path.
+Write each spec to `.cincaoais/<run>/specs/<item>.md` and start the worker with `--environment local --spec-file <absolute path>`. It starts with the goal in the user's words and what is out of scope, copied from the run's `frame.md` or `RUN.md` (write `frame.md` first if there is neither). Then it says target, change, files owned, acceptance, and the absolute output path.
 
 This PC also runs live programs. Every spec that runs commands includes these rules:
 
@@ -59,7 +60,7 @@ This PC also runs live programs. Every spec that runs commands includes these ru
 
 ## 5. Plan gate
 
-Show the user a short table (task | builder | reviewer | files owned | acceptance), then dispatch right away. Wait for the user's OK only when the message asks to review the plan, or the work touches risk or execution code, live accounts, secrets, money, or anything outward-facing.
+Show the user a short table (task | builder | reviewer | files owned | acceptance), then dispatch right away. Wait for the user's OK only when the message asks to review the plan, or the work touches risk or execution code, live accounts, secrets, money, or anything outward-facing. Research always waits for the user's yes to its frame; in a scheduled run, an approved frame or `RUN.md` is that yes.
 
 ## 6. While workers run
 

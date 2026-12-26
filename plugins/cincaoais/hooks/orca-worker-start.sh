@@ -29,7 +29,7 @@ while IFS= read -r line; do
     problems+="orca worker-start with --agent antigravity needs --model <id>: Antigravity's default model may sit in the wrong quota bucket. Run 'agy models' and pass one of its ids, such as --model gemini-4-neon-high for a reviewer."$'\n'
   fi
   if [ "$spec" = 0 ]; then
-    problems+="orca worker-start needs --spec-file <path>: write the spec (target, change, files owned, acceptance) to a file and pass the file instead of --spec text."$'\n'
+    problems+="orca worker-start needs --spec-file <path>: write the spec (goal, out of scope, target, change, files owned, acceptance) to a file and pass the file instead of --spec text."$'\n'
   fi
 done < <(printf '%s' "$cmd" | awk -v ps="$ps" -f "$(dirname "$0")/segments.awk")
 [ -z "$problems" ] && exit 0

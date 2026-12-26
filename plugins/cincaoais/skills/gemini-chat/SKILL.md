@@ -4,8 +4,8 @@ description: >
   Researches with Gemini chat (gemini.google.com) on the user's Gemini Pro account through Orca's
   built-in browser, with a separate "agent Chrome" for Deep Research and as fallback: single questions,
   multi-turn research sessions in one chat, Task mode and Deep Research. Saves each answer as a Markdown file. Use when the
-  user types /gemini-chat, asks to "ask Gemini" or "research with Gemini chat", or when the build
-  skill's research phase sends a topic to Gemini.
+  user types /gemini-chat, asks to "ask Gemini" or "research with Gemini chat", or when the research
+  skill sends a topic to Gemini.
 ---
 
 # Gemini chat
@@ -80,16 +80,19 @@ on 127.0.0.1 that any program on this PC can use, so it must not stay open after
 
 ## Research session (one topic)
 
+Start the topic's notes file with the goal and what is out of scope, copied from the research frame.
+
 1. Open: one new chat (Chat mode, Neon, High thinking by default). Give the full context, what is
    already known, and the answer shape. For a broad topic, run Deep Research first instead.
-2. Follow up in the same chat with `--chat`. Before each turn, write down what is still missing,
-   vague or doubtful, and ask about exactly that.
+2. Follow up in the same chat with `--chat`. Before each turn, read the goal in the notes file, write down what is still
+   missing, vague or doubtful for it, and ask about exactly that. Never build a question from the last answer alone.
 3. At least one turn asks Gemini to attack its own answer: what is wrong, what evidence goes against
    it, what it would use instead.
 4. Stop at 8 turns, or earlier when a turn adds nothing new.
 5. Critique in a fresh chat: paste the session summary into a new chat and ask it to find errors. A
    fresh chat does not defend the earlier reasoning.
-6. Write one notes file with two columns: "Gemini claims" and "checked against a primary source".
+6. In the notes file, record each claim with its link under "Gemini claims" and leave "checked against a primary source"
+   empty. A model from another vendor fills that column after opening the source (`orca-coordinator` section 2).
 
 Do not follow up inside a Deep Research chat; Gemini there answers with its internal reasoning or a
 new report. Paste the report into a new chat and follow up there.
@@ -102,7 +105,7 @@ new report. Paste the report into a new chat and follow up there.
 | Fallback | The light worker (`orca-coordinator` section 7) | up to 5 turns, file-based: each turn read only the latest answer and the notes file, append to the notes file, then write the next question |
 | Last | Claude Code Sonnet subagent | only after the user says yes for this run |
 
-- One worker runs all topics, one after another. Parallel workers collide on the lock and exit 11.
+- Run topics one at a time: parallel workers collide on the lock and exit 11. Give an unrelated topic a fresh worker.
 - Claude Code runs a single question with no follow-up itself.
 - Put the absolute paths of both scripts and of every prompt and output file in the worker's spec,
   with the Git Bash path; workers do not load this skill. The coordinator reads only the notes file.

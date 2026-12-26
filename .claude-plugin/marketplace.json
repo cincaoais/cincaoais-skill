@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "cincaoais",
-      "description": "Coordinator-and-worker agent skills: orca-coordinator, build, night-shift, toilet and gemini-chat.",
+      "description": "Coordinator-and-worker agent skills: orca-coordinator, research, build, strategy-review, night-shift, toilet and gemini-chat.",
       "author": {
         "name": "Cincao Ais"
       },

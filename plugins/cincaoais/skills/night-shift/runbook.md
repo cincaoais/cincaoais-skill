@@ -4,7 +4,13 @@ START=<YYYY-MM-DD HH:MM>
 LATEST_START=<YYYY-MM-DD HH:MM, after which starting would do harm or be pointless>
 
 ## Goal
-<what is true when this is done, in one or two sentences>
+<the goal, in the user's own words>
+
+## Out of scope
+<what this run must not do or change, even if it looks useful>
+
+## Finish line
+<a command or file to check, and the result that proves the goal is reached>
 
 ## Already decided
 - <date>: <a decision the user made, so the run does not ask again>

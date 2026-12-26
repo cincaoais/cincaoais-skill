@@ -53,7 +53,7 @@ for dir in */; do
     BEGIN { while ((getline line < used) > 0) in_use[line] = 1
             while ((getline line < paths) > 0) prefix[line] = 1 }
     { name = $2; sub(/.*\//, "", name); why = ""
-      if ($2 ~ "^[^/]+/((RUN|RUNBOOK|REPORT)[.]md|log[.]tsv|done)$") why = "run record"
+      if ($2 ~ "^[^/]+/((RUN|RUNBOOK|REPORT|frame|answer)[.]md|log[.]tsv|done)$") why = "run record"
       else if (name in in_use) why = "named in a report or note"
       else for (k in prefix) if (index($2, k) == 1) why = "in a folder a report or note points to"
       printf "%s\t%.1f\t%s%s\n", why ? "KEEP" : "DELETE", $1 / 1048576, $2, why ? "\t" why : ""

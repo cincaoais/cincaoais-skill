@@ -1,5 +1,16 @@
 {
   "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo 'This conversation was just summarized. If a run is in progress, read its goal again before the next step: RUN.md or frame.md in .cincaoais/<run>/. The goal, scope and finish line written there win over the summary.'"
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [
