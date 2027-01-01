@@ -26,7 +26,7 @@ for dir in */; do
   skip() { printf 'SKIP\t%s\t%s\t%s\n' "$size" "$run" "$1"; }
   [ -s "$run/REPORT.md" ] || { skip "no REPORT.md, so it may not be finished"; continue; }
   [ -z "$(find "$run" -newermt "$DAYS days ago" -print -quit)" ] || { skip "changed in the last $DAYS days"; continue; }
-  [ -e "$run/done" ] || ! grep -q '^START=' "$run/RUN.md" 2>/dev/null || { skip "a night-shift run that never finished"; continue; }
+  [ -e "$run/done" ] || ! grep -q '^START=' "$run/RUN.md" 2>/dev/null || { skip "a scheduled run that never finished"; continue; }
   [ -n "$jobs_known" ] || { skip "could not read Orca's scheduled jobs"; continue; }
   ! grep -qF -- "$run" "$T/jobs" || { skip "a scheduled job names it"; continue; }
   [ -z "$(find "$run" -name .git -print -quit)" ] || { skip "holds a git checkout, which may have unsaved work"; continue; }

@@ -16,7 +16,7 @@ error) or its Gemini page is signed out, the script falls back to the agent Chro
 profile (`~/.gemini-agent-chrome`) started by `agent-chrome.sh`. Deep Research always runs in the agent
 Chrome.
 
-Gemini is one research source next to the orca-coordinator research workers, never the only one. It is
+Gemini is one research source next to the research workers, never the only one. It is
 slow (25s to 4min per turn, sometimes stuck for minutes) and has usage limits; when it fails or runs
 out, the research goes on without it.
 
@@ -93,7 +93,7 @@ Start the topic's notes file with the goal and what is out of scope, copied from
 5. Critique in a fresh chat: paste the session summary into a new chat and ask it to find errors. A
    fresh chat does not defend the earlier reasoning.
 6. In the notes file, record each claim with its link under "Gemini claims" and leave "checked against a primary source"
-   empty. A model from another vendor fills that column after opening the source (`orca-coordinator` section 2).
+   empty. A model from another vendor fills that column after opening the source; the `orca-coordinator` list says which.
 
 Do not follow up inside a Deep Research chat; Gemini there answers with its internal reasoning or a
 new report. Paste the report into a new chat and follow up there.
@@ -103,7 +103,7 @@ new report. Paste the report into a new chat and follow up there.
 | Choice | Worker | Session |
 |---|---|---|
 | First | Antigravity `gemini-4-hydrogen-medium`; `gemini-4-neon-high` for hard topics | up to 8 turns |
-| Fallback | The light worker (`orca-coordinator` section 7) | up to 5 turns, file-based: each turn read only the latest answer and the notes file, append to the notes file, then write the next question |
+| Fallback | pi | up to 5 turns, file-based: each turn read only the latest answer and the notes file, append to the notes file, then write the next question |
 | Last | Claude Code Sonnet subagent | only after the user says yes for this run |
 
 - Run topics one at a time: parallel workers collide on the lock and exit 11. Give an unrelated topic a fresh worker.

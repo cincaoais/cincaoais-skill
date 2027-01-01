@@ -2,18 +2,18 @@
 name: build
 description: >
   Builds a feature end to end, like working a ticket: research, develop, review, verify, clean up.
-  Use when the user types /build or asks to build, add or implement a feature. Every phase runs
-  under the orca-coordinator skill: Claude Code coordinates and Orca workers do the work.
+  Use when the user types /build or asks to build, add or implement a feature. Claude Code
+  coordinates and Orca workers do the work.
 ---
 
 # Build
 
 Work the feature like a ticket. Each phase ends with evidence, not a claim.
 
-## 1. Load orca-coordinator
+## 1. Load the worker list
 
-Invoke the `orca-coordinator` skill at the start, unless this session already loaded it, and follow it in every phase
-for worker choice, task sizing and the plan gate.
+Invoke the `orca-coordinator` skill at the start, unless this session already loaded it. It says which worker to use for
+each job; the steps are here.
 
 ## 2. Frame
 
@@ -31,19 +31,20 @@ Get enough evidence to choose an approach and state the acceptance criteria.
 
 ## 4. Plan and develop
 
-Make one ticket per deliverable, with disjoint files per builder, and dispatch one builder per ticket,
-following orca-coordinator. Changes that depend on each other's code are one ticket.
+Make one ticket per deliverable, with disjoint files per builder, and dispatch one builder per ticket.
+Changes that depend on each other's code are one ticket. Wait for the user's OK first when they asked to see the plan, or
+when the work touches trade execution or risk code, live accounts, secrets, money or anything outward-facing.
 
 ## 5. Review before verify
 
 Every deliverable that changes code or numbers gets one Neon reviewer, and only that reviewer gives the verdict. When
-Gemini built it, Sonnet takes Neon's place in this section (orca-coordinator section 2). Write a
+Gemini built it, Sonnet takes Neon's place in this section. Write a
 patch file from `git diff HEAD` plus the untracked files. Under about 300 changed lines, or when no
 Sonnet is available for finders, Neon reviews alone: skip step 2.
 
 1. Pre-checks: Claude Code runs every acceptance command itself, in one script, and saves each output to a file.
 2. Split: mark the parts of the patch that touch orders, money, data loss or security. Those are Neon's. Give the other
-   parts and the tests to up to three finders, one part each; orca-coordinator section 2 says which workers. Start Neon
+   parts and the tests to up to three finders, one part each. Start Neon
    and the finders together. A finder reads its part and the code that part touches, runs nothing, and writes one file
    with three lists:
    - Possible bugs: at most five, medium or higher, most dangerous first. Each has its severity, `path:line`, the input
@@ -60,7 +61,7 @@ Sonnet is available for finders, Neon reviews alone: skip step 2.
    everything. Say in its spec: Orca may answer an `ask` at once with "Your coordinator stopped without answering". That
    notice is automatic, so end your turn and wait for the real reply.
 4. Run the checks: Claude Code runs those a command can settle, from Neon's list and the finders' files, in one script,
-   and sends those that need judgement to one more worker (orca-coordinator section 2). Reply to the `ask` with the
+   and sends those that need judgement to one more worker. Reply to the `ask` with the
    paths of the outputs and the finders' files as soon as they are in, before fixing anything.
 5. Verdict: Neon confirms or rejects each possible bug from the finders, opening code only at the lines they cite, and
    spot-checks one "found fine" item per finder. Put this format in its spec. PASS means no critical or high finding. A

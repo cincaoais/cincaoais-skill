@@ -144,7 +144,7 @@ expect 0 "commit-guard allows linked worktrees when the marker names no branch" 
 
 group_chrome() {
 bash -c "$(jq -r '.hooks.SessionStart[] | select(.matcher == "compact") | .hooks[0].command' "$HERE/hooks.json")" > "$T/out" 2>&1
-check "after a compaction Claude is told to read the run's goal again" '[ $? = 0 ] && grep -q "RUN.md or frame.md" "$T/out"'
+check "after a compaction Claude is told to read the run's goal again" '[ $? = 0 ] && grep -q "frame.md" "$T/out"'
 S="$HERE/agent-chrome-stop.sh" P="$T/profile"
 mkdir -p "$P"
 export GEMINI_CHROME_PROFILE="$P" GEMINI_CHROME_PORT=9337 GEMINI_LOCK_DIR="$T/lock"

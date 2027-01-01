@@ -20,7 +20,7 @@ Finish with the biggest weakness, how many trades show it, one change to test, a
 
 ## Who does what
 
-Load `orca-coordinator` first and spread the work over its workers, so no single plan pays for the whole review. It picks the models. Save my request in my own words as `frame.md` in the run folder, `.cincaoais/<run>/`, with what is out of scope: changing the strategy, starting the bot and touching a live account.
+Load `orca-coordinator` first and spread the work over the workers it lists, so no single plan pays for the whole review. Save my request in my own words as `frame.md` in the run folder, `.cincaoais/<run>/`, with what is out of scope: changing the strategy, starting the bot and touching a live account.
 
 You talk to me, run the scripts and read the result files. Never load the candles, the full trade log or the whole PDF yourself.
 
