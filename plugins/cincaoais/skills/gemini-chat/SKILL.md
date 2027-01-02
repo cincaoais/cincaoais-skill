@@ -1,11 +1,12 @@
 ---
 name: gemini-chat
 description: >
-  Researches with Gemini chat (gemini.google.com) on the user's Gemini Pro account through a separate
-  "agent Chrome", with Orca's built-in browser as fallback (Deep Research in Chrome only): single questions,
-  multi-turn research sessions in one chat, Task mode and Deep Research. Saves each answer as a Markdown file. Use when the
-  user types /gemini-chat, asks to "ask Gemini" or "research with Gemini chat", or when the research
-  skill sends a topic to Gemini.
+  Researches and runs Task mode coding jobs with Gemini chat (gemini.google.com) on the user's Gemini Pro
+  account through a separate "agent Chrome", with Orca's built-in browser as fallback (Deep Research in Chrome
+  only): single questions, multi-turn research sessions in one chat, Task mode (including GitHub MCP repo
+  edits/commits on a branch) and Deep Research. Saves each answer as a Markdown file. Use when the user types
+  /gemini-chat, asks to "ask Gemini" or "research with Gemini chat", assigns Gemini Task mode as a builder, or
+  when the research skill sends a topic to Gemini.
 ---
 
 # Gemini chat
@@ -46,7 +47,8 @@ bash <skill-dir>/agent-chrome.sh stop                                  # close t
 - Each call prints the output path, then `chat: <url>`; pass that URL to `--chat` for the next turn.
 - Other choices: `--mode helium` for quick facts, `--thinking low|medium`, `--backend chrome|orca`
   to use only one browser (`--deep` runs only in Chrome).
-- Use `--task` only when the user asks for it. Task mode chats always land in the user's Gemini history.
+- Use `--task` when the user asks for Task mode or assigns Gemini Task mode as a builder (default timeout 1200s).
+  Task mode chats always land in the user's Gemini history.
 - A prompt is never sent twice. When a browser fails after sending and the chat URL is known, the other
   browser opens that same chat and only reads the answer. When the script cannot tell whether the prompt
   was sent (or has no chat link for it), it stops and reports it.
@@ -63,7 +65,20 @@ bash <skill-dir>/agent-chrome.sh stop                                  # close t
 | 9 | `--collect` only: Deep Research is still running | Check again later |
 | 10 | Deep Research ended without a report, or its plan was never started | Ask again with `--deep` in a new call, once |
 | 11 | Another ask-gemini call is using Gemini. Gemini shares one unsent draft across all tabs | Run topics one after another; retry when it ends. Never delete the lock: a dead call's lock is replaced automatically |
+| 12 | Gemini paused on a tool permission card ("Waiting for your input") | Stderr ends with `chat: <url>`. Open that chat and click **Always allow** (or **Allow once**), then collect or follow up |
 | 1, 4 | Tool or usage error, empty answer | Report the stderr line |
+
+## Task mode coding (GitHub MCP)
+
+With the GitHub MCP custom connector (`https://api.githubcopilot.com/mcp/`) connected in Gemini web
+(**Customize → Connectors → + Custom**), `ask-gemini.sh --task` can act as a remote builder worker:
+
+- Always instruct it to create a feature branch (and PR when wanted) and **never** commit directly to `main`.
+- It edits through GitHub's API (`create_branch`, `create_or_update_file`, `push_files`, `create_pull_request`),
+  so it cannot run local builds, tests, or linters. After it finishes, the coordinator fetches the branch locally,
+  runs tests/verification, and sends the diff to a non-Gemini reviewer (Sonnet).
+- The first time a write tool runs, Gemini pauses on an approval card and `ask-gemini.sh` exits `12` with the
+  chat URL. Click **Always allow** once in Gemini so later `--task` calls run unattended.
 
 ## Deep Research
 

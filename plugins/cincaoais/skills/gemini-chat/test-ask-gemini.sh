@@ -257,6 +257,9 @@ check "Deep research left on from an earlier chat is switched off before a norma
 page "{\"turn\": \"Thinking\", \"stuck\": true}"; ask --chat "$URL" "$T/p.txt" "$T/out.md" 10; rc=$?
 check "a timeout prints the chat link, so the answer can still be found" '[ $rc = 3 ] && grep -qx "chat: $URL" "$T/stderr"'
 
+page "{\"turn\": \"GitHub MCP Server\\nLet Gemini use Create branch?\\nDon't allow\\nAllow once\\nAlways allow\\nWaiting for your input\", \"markdown\": \"http://googleusercontent.com/action_card_content/abc\"}"; ask --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "a tool permission card exits 12, prints the chat link, and saves nothing" '[ $rc = 12 ] && [ ! -e "$T/out.md" ] && grep -qi "waiting for your input" "$T/stderr" && grep -qx "chat: $URL" "$T/stderr"'
+
 MD=$(printf '| Field | Value |\n|---|---|\n| **Latest** | `45.7.0` |\n\n%s' "$LONG")
 page "$(jq -n --arg t "flattened $LONG" --arg m "$MD" '{turn: $t, markdown: $m}')"; ask --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
 check "Copy response Markdown is saved, tables intact" '[ $rc = 0 ] && grep -qxF "|---|---|" "$T/out.md" && grep -qF "| **Latest** | \`45.7.0\` |" "$T/out.md" && ! grep -q flattened "$T/out.md" && ! grep -q "Copy response gave" "$T/stderr"'

@@ -18,6 +18,7 @@ This is a list, not a workflow. The user's request, or the skill doing the work,
 | Sonnet | `--agent antigravity --model claude-sonnet-5-5-medium`; `-high` for tricky or risk code | Writing code, checking Gemini's work | Antigravity's Claude/GPT quota. Keep about a fifth for checking Gemini's work |
 | Claude Code Sonnet | `--agent claude --model claude-sonnet-5-6 --effort medium` | Stand-in for Sonnet | Spends the quota of the session you are in, so two at most |
 | pi | `--agent pi`; `--model` only when the user names one | Tiny jobs with nothing to decide, unless the user's prompt gives it more; then any job they name, or a bigger share of all of them | Costs API credit and may be removed, so nothing may depend on it. Reads about 100 KB, then stalls without reporting, so split bigger jobs into small ones |
+| Gemini chat (`--task`) | `gemini-chat` skill (`ask-gemini.sh --task` with GitHub MCP) | Remote builder on a GitHub feature branch/PR, or research/Deep Research | Uses Gemini Pro web quota (separate from Antigravity/Claude/pi). One call at a time (shared lock). Cannot run local commands or tests; coordinator pulls the branch to test and have Sonnet review it |
 
 The plugin's hook blocks a start without `--spec-file`, and an Antigravity start without `--model`. If an id is missing, `agy models` lists the current ones.
 
@@ -27,7 +28,7 @@ The plugin's hook blocks a start without `--spec-file`, and an Antigravity start
 |---|---|---|---|
 | Commands and tests with a clear answer | All | Claude Code itself, no worker | |
 | Reader: code, sources, web search, finished pages | `research`, `build`, `strategy-review` | Helium | Hydrogen |
-| Builder: code and scripts | `build`, `strategy-review`, `toilet` | Sonnet | Hydrogen `-high`, then pi with the types and edge cases written out |
+| Builder: code and scripts | `build`, `strategy-review`, `toilet` | Sonnet | Hydrogen `-high`, then Gemini chat (`--task` + GitHub MCP, on a branch/PR; coordinator tests locally), then pi with the types and edge cases written out |
 | Reviewer | `build`, `strategy-review` | Neon | Carbon, then pi with one file at a time; say the review was weaker |
 | Checker or reviewer of anything Gemini made, Gemini chat included | `research`, `build`, `gemini-chat` | Sonnet | Claude Code Sonnet, then Neon; say the check was weaker |
 | Finder in a split review | `build` | Sonnet | Claude Code Sonnet, then none: Neon reviews alone. Never Gemini |

@@ -54,7 +54,9 @@ while [ $# -gt 0 ]; do
 done
 PROMPT_FILE="${1:-}"
 OUT="${2:-}"
-if $DEEP; then TIMEOUT="${3:-3600}"; POLL=15; else TIMEOUT="${3:-600}"; POLL=5; fi
+if $DEEP; then TIMEOUT="${3:-3600}"; POLL=15
+elif $TASK; then TIMEOUT="${3:-1200}"; POLL=5
+else TIMEOUT="${3:-600}"; POLL=5; fi
 
 case "$MODE" in ""|auto|helium|neon) ;; hydrogen) die 1 "Gemini chat no longer offers Hydrogen; use --mode helium for quick facts, or neon" ;; carbon) die 1 "Carbon is locked on this account; use --mode neon" ;; *) die 1 "--mode must be auto, helium or neon" ;; esac
 case "$THINKING" in ""|low|medium|high) ;; *) die 1 "--thinking must be low, medium or high" ;; esac
@@ -98,7 +100,7 @@ stop_started_chrome() {
   bash "$CHROME_SH" stop >/dev/null 2>&1
 }
 on_exit() {
-  case "$?" in 3|6) [ ! -s "$ST/chat_url" ] || echo "chat: $(cat "$ST/chat_url")" >&2 ;; esac
+  case "$?" in 3|6|12) [ ! -s "$ST/chat_url" ] || echo "chat: $(cat "$ST/chat_url")" >&2 ;; esac
   rm -rf "$ST"
   stop_started_chrome
   if $LOCKED && [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ]; then rm -rf "$LOCK"; fi
@@ -338,7 +340,7 @@ send() {
     [ -z "$t" ] || die 2 "could not clear old text from the prompt box"
   fi
   fill_box
-  jsv t "(() => { $EL const n = s => s.replace(/\\s+/g, ' ').trim(), b = n(el($(q "$BOX"))?.innerText || ''), p = n($(jq -Rs . < "$PROMPT_FILE"));
+  jsv t "(() => { $EL const n = s => s.replace(/(?:^|\n)\s*\d+\.\s+/g, '\n').replace(/\s+/g, ' ').trim(), b = n(el($(q "$BOX"))?.innerText || ''), p = n($(jq -Rs . < "$PROMPT_FILE"));
     return b === p || (b.startsWith(p.slice(0, 40)) && b.endsWith(p.slice(-40)) && Math.abs(b.length - p.length) < 20) ? 'ok' : 'box: ' + b.slice(0, 80); })()"
   [ "$t" = ok ] || die 2 "the prompt box does not hold the prompt ($t)"
 
@@ -367,10 +369,14 @@ send() {
 
 STATE_JS='(() => {
   const r = [...document.querySelectorAll("section[data-test-id=model-response]")], last = r[r.length - 1];
+  const txt = last?.innerText || "";
+  const btns = [...(last?.querySelectorAll("button") || [])].map(b => (b.innerText || "").trim());
+  const waitingInput = /Waiting for your input/i.test(txt) || (btns.includes("Allow once") && btns.includes("Don'\''t allow"));
   return JSON.stringify({
     n: r.length,
-    done: !!last?.querySelector("button[aria-label=\"Copy response\"]") && !document.querySelector("button[aria-label=\"Stop response\"]"),
-    len: (last?.innerText || "").length });
+    waitingInput,
+    done: !waitingInput && !!last?.querySelector("button[aria-label=\"Copy response\"]") && !document.querySelector("button[aria-label=\"Stop response\"]"),
+    len: txt.length });
 })()'
 # The report opens in a side panel when its card is clicked. A finished report fills the panel; a
 # research that never ran leaves only the report title there.
@@ -430,6 +436,9 @@ wait_answer() {
       jsv s "$STATE_JS"
     fi
     n=$(jq -r '.n' <<<"$s" 2>/dev/null); done=$(jq -r '.done' <<<"$s" 2>/dev/null); len=$(jq -r '.len' <<<"$s" 2>/dev/null)
+    if ! $DEEP && [ "${n:-0}" -ge "$want" ] && [ "$(jq -r '.waitingInput // false' <<<"$s" 2>/dev/null)" = true ]; then
+      die 12 "Gemini is waiting for your input (permission card); open the chat to approve"
+    fi
     # Gemini sometimes stays on "Thinking…" for minutes, then drops the request and puts the
     # prompt back in the box as an unsent draft. Clear it so it does not reach the next tab.
     if ! $DEEP && [ "${n:-0}" -lt "$want" ]; then
