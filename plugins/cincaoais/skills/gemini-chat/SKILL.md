@@ -1,8 +1,8 @@
 ---
 name: gemini-chat
 description: >
-  Researches with Gemini chat (gemini.google.com) on the user's Gemini Pro account through Orca's
-  built-in browser, with a separate "agent Chrome" for Deep Research and as fallback: single questions,
+  Researches with Gemini chat (gemini.google.com) on the user's Gemini Pro account through a separate
+  "agent Chrome", with Orca's built-in browser as fallback (Deep Research in Chrome only): single questions,
   multi-turn research sessions in one chat, Task mode and Deep Research. Saves each answer as a Markdown file. Use when the
   user types /gemini-chat, asks to "ask Gemini" or "research with Gemini chat", or when the research
   skill sends a topic to Gemini.
@@ -10,10 +10,10 @@ description: >
 
 # Gemini chat
 
-Gemini chat answers with live Google Search results. `ask-gemini.sh` drives Gemini in Orca's built-in
-browser, where the user is signed in. When Orca fails on its own side 5 times (not running, browser
-error) or its Gemini page is signed out, the script falls back to the agent Chrome, a separate Chrome
-profile (`~/.gemini-agent-chrome`) started by `agent-chrome.sh`. Deep Research always runs in the agent
+Gemini chat answers with live Google Search results. `ask-gemini.sh` drives Gemini in the agent Chrome,
+a separate Chrome profile (`~/.gemini-agent-chrome`) started by `agent-chrome.sh` and closed afterwards when
+the script opened it. When the agent Chrome fails or its Gemini page is signed out, the script falls back to
+Orca's built-in browser (retrying up to 5 times on Orca errors). Deep Research always runs only in the agent
 Chrome.
 
 Gemini is one research source next to the research workers, never the only one. It is
@@ -22,11 +22,12 @@ out, the research goes on without it.
 
 ## One-time setup
 
-- Orca running, and `jq` on PATH. The scripts and the plugin hooks need it.
-- Sign in to Google in a Gemini tab of Orca's browser. Only the user can sign in.
-- For Deep Research and the fallback, run `npm i -g --prefix "$env:APPDATA\npm" chrome-devtools-mcp` in PowerShell. It
-  provides the `chrome-devtools` command; without `--prefix`, nvm's launcher breaks the JavaScript the scripts send. Then
+- `jq` on PATH. The scripts and the plugin hooks need it.
+- Run `npm i -g --prefix "$env:APPDATA\npm" chrome-devtools-mcp` in PowerShell. It provides the
+  `chrome-devtools` command; without `--prefix`, nvm's launcher breaks the JavaScript the scripts send. Then
   run `agent-chrome.sh start` and ask the user to sign in to Google in the window it opens.
+- For the Orca fallback (or `--backend orca`), have Orca running and sign in to Google in a Gemini tab of
+  Orca's browser. Only the user can sign in.
 
 ## Commands
 
@@ -43,11 +44,12 @@ bash <skill-dir>/agent-chrome.sh stop                                  # close t
 ```
 
 - Each call prints the output path, then `chat: <url>`; pass that URL to `--chat` for the next turn.
-- Other choices: `--mode helium` for quick facts, `--thinking low|medium`, `--backend orca|chrome`
-  to use only one browser.
+- Other choices: `--mode helium` for quick facts, `--thinking low|medium`, `--backend chrome|orca`
+  to use only one browser (`--deep` runs only in Chrome).
 - Use `--task` only when the user asks for it. Task mode chats always land in the user's Gemini history.
-- A prompt is never sent twice. When the browser fails after sending, the script reopens the chat and
-  only reads the answer.
+- A prompt is never sent twice. When a browser fails after sending and the chat URL is known, the other
+  browser opens that same chat and only reads the answer. When the script cannot tell whether the prompt
+  was sent (or has no chat link for it), it stops and reports it.
 - Save files under the run folder: `.cincaoais/<run>/gemini/<topic>/<turn>.md`. Without a run (a
   plain /gemini-chat request), use `.cincaoais/gemini/<YYYY-MM-DD>-<topic>/<turn>.md`.
 
@@ -55,9 +57,9 @@ bash <skill-dir>/agent-chrome.sh stop                                  # close t
 |---|---|---|
 | 0 | Answer saved | Read the file |
 | 2 | A Gemini control was not found or did not respond | Gemini's page changed. Stop and tell the coordinator; do not patch around it |
-| 3 | Timed out, Gemini dropped the request, or no research plan appeared | Stderr ends with `chat: <url>` when the chat is known. After a `--deep` timeout, try `--collect` on it first. Otherwise retry once in a new call with `--mode helium`, which can still answer when Neon is stuck on "Thinking…" |
+| 3 | Timed out, Gemini dropped the request, no research plan appeared, or a browser failed while sending so it could not tell whether the question was sent | Stderr names the browser and ends with `chat: <url>` when the chat is known. If stderr says it cannot tell whether the question was sent (or has no chat link), stop and tell the user to check Gemini before asking again. After a `--deep` timeout, try `--collect` on it first. Otherwise retry once in a new call with `--mode helium`, which can still answer when Neon is stuck on "Thinking…" |
 | 5 | Error, refusal, or Gemini's internal reasoning instead of an answer (for `--deep`, also an error reply before the plan) | Reword, retry once in a new chat, then report it |
-| 6 | No usable browser: Orca and the agent Chrome both failed or are signed out | If stderr ends with `chat: <url>`, the question was sent: for `--deep`, try `--collect` on it. Otherwise report it; the user may need to sign in again |
+| 6 | No usable browser: the agent Chrome and Orca's browser both failed or are signed out (or the chosen `--backend` / `--deep` browser failed) | Stderr names the browser(s) and what went wrong. If stderr ends with `chat: <url>`, the question was sent: for `--deep`, try `--collect` on it. Otherwise report it; the user may need to sign in again |
 | 9 | `--collect` only: Deep Research is still running | Check again later |
 | 10 | Deep Research ended without a report, or its plan was never started | Ask again with `--deep` in a new call, once |
 | 11 | Another ask-gemini call is using Gemini. Gemini shares one unsent draft across all tabs | Run topics one after another; retry when it ends. Never delete the lock: a dead call's lock is replaced automatically |
@@ -76,8 +78,9 @@ switched on for later chats; the script sets the switch for each call. Plan it a
 
 ## Closing the signed-in Chrome
 
-Deep Research and the fallback use the agent Chrome. It holds the user's Google sign-in and opens a debugging port
-on 127.0.0.1 that any program on this PC can use, so it must not stay open after the work.
+`ask-gemini.sh` uses the agent Chrome by default and closes it on exit whenever the script opened it itself. It holds
+the user's Google sign-in and opens a debugging port on 127.0.0.1 that any program on this PC can use, so when a
+worker started it ahead of time with `agent-chrome.sh start`, it must not stay open after the work.
 
 ## Research session (one topic)
 

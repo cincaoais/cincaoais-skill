@@ -4,10 +4,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 GROUP="${1:-}"
 if [ -z "$GROUP" ]; then
   L="$(mktemp -d)"; trap 'rm -rf "$L"' EXIT
-  for g in collect chat lock picker level; do bash "$0" "$g" > "$L/$g" 2>&1 & done
+  for g in collect chat lock picker level fallback; do bash "$0" "$g" > "$L/$g" 2>&1 & done
   wait
   cat "$L"/*
-  awk '/ passed, / { n++; p += $1; f += $3 } END { print "total: " p " passed, " f " failed"; exit !(n == 5 && f == 0) }' "$L"/*
+  awk '/ passed, / { n++; p += $1; f += $3 } END { print "total: " p " passed, " f " failed"; exit !(n == 6 && f == 0) }' "$L"/*
   exit
 fi
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -72,13 +72,15 @@ const byXpath = x => pickerRows().find(r => x.includes(`@role="${r.role}"`)
   && [...x.matchAll(/(contains|starts-with)\(normalize-space\(\.\),"([^"]+)"\)/g)]
     .every(([, how, text]) => how === "contains" ? r.innerText.includes(text) : r.innerText.startsWith(text))) || null;
 const pickerButton = { click: () => save("menu", read("menu") ? "" : "main") };
-global.location = { href: "https://gemini.google.com/app/abc123" };
+global.location = { href: !sent && page.homeBeforeSend ? "https://gemini.google.com/app" : (page.href || "https://gemini.google.com/app/abc123") };
 global.document = {
+  execCommand: (cmd, _, val) => { if (cmd === "insertText") { save("box", val); fs.appendFileSync(path.join(dir, "chrome_log"), "TYPED: insertText\n"); } return true; },
   querySelector: s => s === "[data-testid=side-panel-deep-research-content]" ? body()
-    : /Deselect Deep/.test(s) ? (page.deepOn && !fs.existsSync(path.join(dir, "deepoff")) ? {} : null)
+    : /Deselect Deep/.test(s) ? (page.deepOn && !fs.existsSync(path.join(dir, "deepoff")) ? { click: () => save("deepoff", "") } : null)
     : page.picker && /bard-mode-menu-button/.test(s) ? pickerButton
     : page.picker && /role="?menu"?\]/.test(s) ? (read("menu") ? {} : null)
-    : /contenteditable/.test(s) ? { innerText: read("box") } : /SignOutOptions/.test(s) ? {} : null,
+    : /contenteditable/.test(s) ? { innerText: read("box"), focus: () => {} }
+    : /SignOutOptions/.test(s) ? (process.env.BROWSER_SIGNED_OUT === "1" || page.signedOut ? null : {}) : null,
   querySelectorAll: s => unq(s) === "button" ? buttons : unq(s) === "section[data-test-id=model-response]" ? resp
     : unq(s) === "section[data-test-id=user-query]" ? queries
     : /menuitemradio/.test(s) ? pickerRows().filter(r => r.checked || r.role === "menuitem") : [],
@@ -89,6 +91,7 @@ catch (e) { console.log(JSON.stringify({ ok: false, error: { message: String(e) 
 EOF
 cat > "$T/bin/orca" <<'EOF'
 echo "$*" >> "$FAKE_DIR/log"
+[ "${FAKE_ORCA:-}" = fail ] && { echo '{"ok": false, "error": {"code": "NO_BROWSER", "message": "Orca is not running"}}'; exit 0; }
 case "$1" in
   tab) echo '{"ok": true, "result": {"browserPageId": "p1"}}' ;;
   eval) while [ "$1" != --expression ]; do shift; done
@@ -102,7 +105,11 @@ case "$1" in
              jq -rn --arg s "${2#xpath=}" '"byXpath(\($s | tojson)).click()"' > "$FAKE_DIR/expr"; node "$FAKE_DIR/bin/page.js" "$FAKE_DIR" > /dev/null ;;
          esac
          echo "TYPED: $*" >> "$FAKE_DIR/log"; echo '{"ok": true, "result": {}}' ;;
-  keypress) case "$*" in *Enter*) : > "$FAKE_DIR/sent" ;; *Escape*) rm -f "$FAKE_DIR/menu" ;; esac
+  keypress) if [ "${FAKE_ORCA:-}" = fail_enter ] && [[ "$*" == *Enter* ]]; then
+              echo "TYPED: $*" >> "$FAKE_DIR/log"
+              echo '{"ok": false, "error": {"code": "IPC_LOST", "message": "lost connection while pressing Enter"}}'; exit 0
+            fi
+            case "$*" in *Enter*) : > "$FAKE_DIR/sent" ;; *Escape*) rm -f "$FAKE_DIR/menu" ;; esac
             echo "TYPED: $*" >> "$FAKE_DIR/log"; echo '{"ok": true, "result": {}}' ;;
   *) echo "TYPED: $*" >> "$FAKE_DIR/log"; echo '{"ok": true, "result": {}}' ;;
 esac
@@ -110,23 +117,54 @@ EOF
 cat > "$T/bin/chrome-devtools" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "$FAKE_DIR/chrome_log"
-[ -n "${FAKE_CHROME:-}" ] || exit 1
+[ -n "${FAKE_CHROME:-}" ] || { echo "could not connect to Chrome" >&2; exit 1; }
 echo "Update available: 1.15.0 -> 1.16.0" >&2
 case "$1" in
   new_page) echo '{"pages": [{"id": 2, "selected": true}]}' ;;
-  evaluate_script) e="${2#"() => ("}"; printf '%s' "${e%)}" > "$FAKE_DIR/expr"
-                   node "$FAKE_DIR/bin/page.js" "$FAKE_DIR" | jq '{message: ("```json\n" + (.result.result | tojson) + "\n```")}' ;;
+  close_page) ;;
+  press_key)
+    if [ "${FAKE_CHROME:-}" = fail_enter ] && [ "${3:-}" = Enter ]; then
+      echo "TYPED: $*" >> "$FAKE_DIR/chrome_log"
+      echo "Target closed while pressing Enter" >&2; exit 1
+    fi
+    case "${3:-}" in Enter) : > "$FAKE_DIR/sent" ;; Escape) rm -f "$FAKE_DIR/menu" ;; Backspace) rm -f "$FAKE_DIR/box" ;; esac
+    echo "TYPED: $*" >> "$FAKE_DIR/chrome_log" ;;
+  evaluate_script)
+    if [ "${FAKE_CHROME:-}" = fail_query_check ] && [ -e "$FAKE_DIR/sent" ]; then
+      echo "Target closed" >&2; exit 1
+    fi
+    if [ "${FAKE_CHROME:-}" = no_chat_url ] && [ -e "$FAKE_DIR/sent" ] && [[ "$2" == *location.href* ]]; then
+      echo "Target closed" >&2; exit 1
+    fi
+    if [ "${FAKE_CHROME:-}" = after_send ] && [ -e "$FAKE_DIR/sent" ] && [[ "$2" == *Copy\ response* ]]; then
+      echo "Renderer crashed" >&2; exit 1
+    fi
+    e="${2#"() => ("}"; printf '%s' "${e%)}" > "$FAKE_DIR/expr"
+    BROWSER_SIGNED_OUT="${CHROME_SIGNED_OUT:-}" node "$FAKE_DIR/bin/page.js" "$FAKE_DIR" | jq '{message: ("```json\n" + (.result.result | tojson) + "\n```")}' ;;
 esac
 EOF
-printf '#!/bin/sh\nexit 0\n' > "$T/bin/curl"
+cat > "$T/bin/agent-chrome.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "$1" >> "$FAKE_DIR/agent_chrome_log"
+case "$1" in
+  start) [ "${FAKE_AGENT_CHROME:-}" = fail ] && { echo "agent-chrome: Chrome did not open port 9222" >&2; exit 1; }
+         : > "$FAKE_DIR/chrome_up" ;;
+  stop) rm -f "$FAKE_DIR/chrome_up" ;;
+esac
+EOF
+cat > "$T/bin/curl" <<'EOF'
+#!/bin/sh
+[ "${FAKE_CURL:-up}" = up ] || [ -e "$FAKE_DIR/chrome_up" ]
+EOF
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/sleep"
-chmod +x "$T/bin/orca" "$T/bin/chrome-devtools" "$T/bin/curl" "$T/bin/sleep"
-export FAKE_DIR="$T" ORCA_CLI_COMMAND="$T/bin/orca" GEMINI_LOCK_DIR="$T/lock" PATH="$T/bin:$PATH"
+chmod +x "$T/bin/orca" "$T/bin/chrome-devtools" "$T/bin/agent-chrome.sh" "$T/bin/curl" "$T/bin/sleep"
+export FAKE_DIR="$T" ORCA_CLI_COMMAND="$T/bin/orca" GEMINI_AGENT_CHROME="$T/bin/agent-chrome.sh" GEMINI_LOCK_DIR="$T/lock" PATH="$T/bin:$PATH"
 
 PASS=0 FAIL=0
 check() { if eval "$2"; then PASS=$((PASS + 1)); echo "ok   $1"; else FAIL=$((FAIL + 1)); echo "FAIL $1"; fi; }
 ask() { bash "$HERE/ask-gemini.sh" --backend orca "$@" > "$T/stdout" 2> "$T/stderr"; }
-page() { rm -f "$T/log" "$T/chrome_log" "$T/out.md" "$T/clicked" "$T/opened" "$T/box" "$T/sent" "$T/copied" "$T/deepoff" "$T/menu"; rm -rf "$T/lock"; printf '%s' "$1" > "$T/page.json"; }
+ask_default() { bash "$HERE/ask-gemini.sh" "$@" > "$T/stdout" 2> "$T/stderr"; }
+page() { rm -f "$T/log" "$T/chrome_log" "$T/agent_chrome_log" "$T/chrome_up" "$T/out.md" "$T/clicked" "$T/opened" "$T/box" "$T/sent" "$T/copied" "$T/deepoff" "$T/menu"; rm -rf "$T/lock"; printf '%s' "$1" > "$T/page.json"; }
 collect() { ask --collect "$URL" "$T/p.txt" "$T/out.md"; rc=$?; }
 
 START='{"text": "Start research"}'
@@ -276,6 +314,79 @@ check "error reply (exit 5) releases the lock" '[ $rc = 5 ] && [ ! -e "$T/lock" 
 
 }
 
-case "$GROUP" in collect|chat|lock|picker|level) "group_$GROUP" ;; *) echo "usage: test-ask-gemini.sh [collect|chat|lock|picker|level]" >&2; exit 1 ;; esac
+group_fallback() {
+# 1. Default uses the agent Chrome first and never touches Orca when Chrome works
+page "{\"turn\": \"$LONG\", \"picker\": true}"; printf %s Auto > "$T/model"; printf %s Low > "$T/level"
+FAKE_CHROME=1 ask_default "$T/p.txt" "$T/out.md"; rc=$?
+check "default order: uses the agent Chrome first and never opens Orca" '[ $rc = 0 ] && [ ! -e "$T/log" ] && grep -q "^- Browser: chrome$" "$T/out.md" && [ "$(cat "$T/model") $(cat "$T/level")" = "Neon High" ]'
+
+# 2. Closes Chrome afterwards only when ask-gemini opened it itself
+page "{\"turn\": \"$LONG\"}"
+FAKE_CHROME=1 FAKE_CURL=down ask_default --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "starts and closes the agent Chrome when it was not already open" '[ $rc = 0 ] && [ "$(tr "\n" " " < "$T/agent_chrome_log")" = "start stop " ]'
+
+page "{\"turn\": \"$LONG\"}"
+FAKE_CHROME=1 FAKE_CURL=up ask_default --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "leaves the agent Chrome open when it was already running" '[ $rc = 0 ] && [ ! -e "$T/agent_chrome_log" ]'
+
+# 3. Chrome fails or is signed out before sending -> falls back to Orca and sends once
+page "{\"turn\": \"$LONG\"}"
+ask_default --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "Chrome failure before sending falls back to Orca and sends once" '[ $rc = 0 ] && grep -q "^- Browser: orca$" "$T/out.md" && [ "$(grep -c "TYPED: keypress.*Enter" "$T/log")" = 1 ] && grep -q "the agent Chrome failed" "$T/stderr" && grep -q "Orca'\''s browser" "$T/stderr"'
+
+page "{\"turn\": \"$LONG\"}"
+FAKE_AGENT_CHROME=fail FAKE_CURL=down ask_default --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "Chrome start failure closes Chrome and falls back to Orca" '[ $rc = 0 ] && grep -q "^- Browser: orca$" "$T/out.md" && grep -q "Chrome did not open port 9222" "$T/stderr" && grep -qx stop <(tail -n 1 "$T/agent_chrome_log")'
+
+page "{\"turn\": \"$LONG\"}"
+FAKE_CHROME=1 CHROME_SIGNED_OUT=1 FAKE_CURL=down ask_default --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "signed-out Chrome closes Chrome, falls back to Orca, and sends once" '[ $rc = 0 ] && grep -q "^- Browser: orca$" "$T/out.md" && ! grep -q "TYPED:" "$T/chrome_log" && [ "$(grep -c "TYPED: keypress.*Enter" "$T/log")" = 1 ] && grep -q "signed out in the agent Chrome" "$T/stderr" && [ "$(tr "\n" " " < "$T/agent_chrome_log")" = "start stop " ]'
+
+# 4. Never send twice: Chrome fails after sending -> Orca opens the same chat and only reads the answer
+NEW_URL="https://gemini.google.com/app/newchat99"
+page "{\"turn\": \"$LONG\", \"picker\": true, \"homeBeforeSend\": true, \"href\": \"$NEW_URL\"}"; printf %s Neon > "$T/model"; printf %s High > "$T/level"
+FAKE_CHROME=after_send ask_default "$T/p.txt" "$T/out.md"; rc=$?
+check "Chrome failure after sending a new chat: Orca opens that exact chat URL and never types or sends" '[ $rc = 0 ] && [ "$(grep -c "TYPED: press_key.*Enter" "$T/chrome_log")" = 1 ] && grep -q "tab create --url $NEW_URL" "$T/log" && ! grep -q "TYPED:" "$T/log" && grep -q "^- Chat: $NEW_URL$" "$T/out.md" && grep -q "^- Browser: orca$" "$T/out.md" && grep -q "opening the same chat in Orca'\''s browser to read the answer" "$T/stderr"'
+
+page "{\"turn\": \"$LONG\"}"
+FAKE_CHROME=after_send ask_default --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "Chrome failure after sending a follow-up: Orca reopens the chat and only reads the answer" '[ $rc = 0 ] && [ "$(grep -c "TYPED: press_key.*Enter" "$T/chrome_log")" = 1 ] && grep -q "tab create --url $URL" "$T/log" && ! grep -q "TYPED:" "$T/log" && grep -q "Electron 45.7.0" "$T/out.md"'
+
+# 5. Never send twice: cannot tell whether it was sent -> stops and reports it without opening Orca
+page "{\"turn\": \"$LONG\"}"
+FAKE_CHROME=fail_enter ask_default --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "Chrome fails while pressing Enter: stops without falling back to Orca" '[ $rc = 3 ] && [ ! -e "$T/log" ] && [ ! -e "$T/out.md" ] && grep -q "the agent Chrome failed while sending" "$T/stderr" && grep -q "cannot tell whether it was sent" "$T/stderr"'
+
+page "{\"turn\": \"$LONG\", \"picker\": true}"; printf %s Neon > "$T/model"; printf %s High > "$T/level"
+FAKE_CHROME=fail_query_check ask_default "$T/p.txt" "$T/out.md"; rc=$?
+check "Chrome crashes before confirming the question appeared: stops without falling back to Orca" '[ $rc = 3 ] && [ ! -e "$T/log" ] && [ ! -e "$T/out.md" ] && grep -q "cannot tell whether it was sent" "$T/stderr"'
+
+page "{\"turn\": \"$LONG\", \"picker\": true, \"href\": \"https://gemini.google.com/app\"}"; printf %s Neon > "$T/model"; printf %s High > "$T/level"
+FAKE_CHROME=no_chat_url ask_default "$T/p.txt" "$T/out.md"; rc=$?
+check "Chrome crashes after sending before Gemini gives a chat URL: stops without falling back to Orca" '[ $rc = 3 ] && [ ! -e "$T/log" ] && [ ! -e "$T/out.md" ] && grep -q "before Gemini gave a chat link" "$T/stderr"'
+
+page "{\"turn\": \"$LONG\"}"
+FAKE_ORCA=fail_enter ask --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "Orca fails while pressing Enter: stops on try 1 instead of sending again" '[ $rc = 3 ] && [ "$(grep -c "TYPED: keypress.*Enter" "$T/log")" = 1 ] && grep -q "Orca'\''s browser failed while sending" "$T/stderr" && grep -q "cannot tell whether it was sent" "$T/stderr"'
+
+# 6. Explicit --backend flags, --deep Chrome-only, and plain-words error messages naming the browser
+page "{\"turn\": \"$LONG\"}"
+FAKE_CHROME=1 CHROME_SIGNED_OUT=1 ask_default --backend chrome --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "--backend chrome never falls back to Orca and says Chrome is signed out" '[ $rc = 6 ] && [ ! -e "$T/log" ] && grep -q "the agent Chrome" "$T/stderr" && grep -q "signed out" "$T/stderr"'
+
+page "{\"turn\": \"$LONG\"}"
+FAKE_ORCA=fail ask_default --backend orca --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "--backend orca never touches Chrome and names Orca with plain-words reason" '[ $rc = 6 ] && [ ! -e "$T/chrome_log" ] && grep -q "Orca'\''s browser" "$T/stderr" && grep -q "Orca is not running" "$T/stderr"'
+
+page "{\"turn\": \"$LONG\"}"
+FAKE_ORCA=fail ask_default --chat "$URL" "$T/p.txt" "$T/out.md"; rc=$?
+check "when both browsers fail, stderr names both browsers and what went wrong in each" '[ $rc = 6 ] && grep -q "both browsers failed" "$T/stderr" && grep -q "the agent Chrome:.*could not connect to Chrome" "$T/stderr" && grep -q "Orca'\''s browser:.*Orca is not running" "$T/stderr"'
+
+page '{}'
+ask_default --deep --backend orca "$T/p.txt" "$T/out.md"; rc=$?
+check "--deep --backend orca is rejected because Deep Research stays in Chrome only" '[ $rc = 1 ] && [ ! -e "$T/log" ] && [ ! -e "$T/chrome_log" ] && grep -q "Deep Research runs only in the agent Chrome" "$T/stderr"'
+}
+
+case "$GROUP" in collect|chat|lock|picker|level|fallback) "group_$GROUP" ;; *) echo "usage: test-ask-gemini.sh [collect|chat|lock|picker|level|fallback]" >&2; exit 1 ;; esac
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

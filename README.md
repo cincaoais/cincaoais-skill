@@ -16,7 +16,7 @@ Personal agent skills in one plugin, `cincaoais`.
 - `build` — build a feature: research, develop, review, verify, clean up.
 - `strategy-review` — go through a trading strategy with you: its rules, a marked-up PDF of its setups, whether the backtest holds, and where it loses. Only runs when you type it.
 - `toilet` — remove comments, stale docs and specs so agents read the code. Levels `low` to `max`; `high` turns agent instructions into lints, tests and hooks, and `max` adds a blinded eval of what's left. Asks for a level if you don't give one.
-- `gemini-chat` — ask Gemini chat on your own account through Orca's browser (Deep Research, and the fallback, in a separate agent Chrome) and save answers as Markdown.
+- `gemini-chat` — ask Gemini chat on your own account through a separate agent Chrome (with Orca's browser as fallback; Deep Research in Chrome only) and save answers as Markdown.
 
 ## Tests
 

@@ -6,7 +6,7 @@ PORT="${GEMINI_CHROME_PORT:-9222}"
 export CHROME_DEVTOOLS_SESSION_ID="${CHROME_DEVTOOLS_SESSION_ID:-9e3a1c00-0000-4000-8000-00000000a9e7}"
 export CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS=1
 ORCA_TRIES=5
-USAGE="usage: ask-gemini.sh [--chat <url>] [--task] [--deep] [--collect <url>] [--mode <m>] [--thinking <t>] [--backend orca|chrome] <prompt-file> <out.md> [timeout-seconds]"
+USAGE="usage: ask-gemini.sh [--chat <url>] [--task] [--deep] [--collect <url>] [--mode <m>] [--thinking <t>] [--backend chrome|orca] <prompt-file> <out.md> [timeout-seconds]"
 HOME_URL="https://gemini.google.com/app"
 
 BOX='div[contenteditable="true"][role="textbox"]'
@@ -17,8 +17,25 @@ DEEP_ON='button[aria-label="Deselect Deep research"]'
 SIGNED_IN='a[href*="accounts.google.com/SignOutOptions"]'
 MENU='[role="menu"]'
 
-die() { echo "ask-gemini: $2" >&2; exit "$1"; }
-bfail() { echo "ask-gemini: [$B] $1" >&2; exit 7; }
+bname() {
+  case "${1:-${B:-}}" in
+    chrome) echo "the agent Chrome" ;;
+    orca) echo "Orca's browser" ;;
+    *) echo "${1:-${B:-}}" ;;
+  esac
+}
+die() {
+  if [ -n "${B:-}" ]; then echo "ask-gemini: $(bname) — $2" >&2
+  else echo "ask-gemini: $2" >&2; fi
+  exit "$1"
+}
+bfail() {
+  local e=""
+  [ $# -lt 2 ] || e=$(errmsg "$2")
+  if [ -n "$e" ]; then printf '%s: %s' "$1" "$e" > "$ST/${B}_why"
+  else printf '%s' "$1" > "$ST/${B}_why"; fi
+  exit 7
+}
 
 CHAT="" TASK=false DEEP=false COLLECT="" MODE="" THINKING="" ONLY=""
 while [ $# -gt 0 ]; do
@@ -52,6 +69,7 @@ $DEEP && [ -n "$CHAT" ] && die 1 "--deep always starts a new chat; follow up on 
 $TASK && [ -n "$CHAT" ] && die 1 "--task starts a new chat; a follow-up keeps its chat's mode"
 $TASK && $DEEP && die 1 "Task mode has no Deep Research"
 $TASK && [ -n "$THINKING" ] && die 1 "Task mode has no thinking level"
+$DEEP && [ -z "$COLLECT" ] && [ "$ONLY" = orca ] && die 1 "Deep Research runs only in the agent Chrome"
 [ -n "$PROMPT_FILE" ] && [ -n "$OUT" ] || die 1 "$USAGE"
 [ -s "$PROMPT_FILE" ] || die 1 "prompt file missing or empty: $PROMPT_FILE"
 command -v jq >/dev/null || die 1 "jq is required"
@@ -63,20 +81,26 @@ fi
 if $DEEP && [ -z "$COLLECT" ]; then
   [ -n "$MODE" ] || MODE=neon
   [ -n "$THINKING" ] || THINKING=high
-  [ -n "$ONLY" ] || ONLY=chrome
+  ONLY=chrome
 fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+CHROME_SH="${GEMINI_AGENT_CHROME:-$HERE/agent-chrome.sh}"
 ST="$(mktemp -d)"
 [ -z "$COLLECT" ] || echo "$COLLECT" > "$ST/chat_url"
 STARTED_CHROME=false
 LOCKED=false
 REAPING=false
 LOCK="${GEMINI_LOCK_DIR:-${TMPDIR:-/tmp}/ask-gemini.lock}"
+stop_started_chrome() {
+  $STARTED_CHROME || return 0
+  STARTED_CHROME=false
+  bash "$CHROME_SH" stop >/dev/null 2>&1
+}
 on_exit() {
   case "$?" in 3|6) [ ! -s "$ST/chat_url" ] || echo "chat: $(cat "$ST/chat_url")" >&2 ;; esac
   rm -rf "$ST"
-  if $STARTED_CHROME; then bash "$HERE/agent-chrome.sh" stop >/dev/null; fi
+  stop_started_chrome
   if $LOCKED && [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ]; then rm -rf "$LOCK"; fi
   if $REAPING; then rmdir "$LOCK.reap" 2>/dev/null; fi
 }
@@ -104,9 +128,13 @@ fi
 q() { jq -Rn --arg s "$1" '$s'; }
 EL='const el = s => s.startsWith("xpath=") ? document.evaluate(s.slice(6), document, null, 9, null).singleNodeValue : document.querySelector(s);'
 errmsg() {
-  local m; m=$(jq -r '[.error.code, .error.message] | map(select(.)) | join(" ")' <<<"$1" 2>/dev/null)
-  [ -n "$m" ] || m=$(cat - "$ST/err" <<<"$1" 2>/dev/null | head -c 300)
-  echo "$m"
+  local m=""
+  if [ -n "${1:-}" ]; then
+    m=$(jq -r 'if (.error | type) == "string" then .error elif (.error | type) == "object" then ([.error.code, .error.message] | map(select(.)) | join(" ")) else (.message // empty) end' <<<"$1" 2>/dev/null)
+  fi
+  [ -n "$m" ] || m=$(cat "$ST/err" 2>/dev/null)
+  [ -n "$m" ] || m="${1:-}"
+  tr '\r\n' '  ' <<<"$m" | sed 's/  */ /g; s/^ //; s/ $//' | head -c 240
 }
 orca_ok() { [ "$(jq -r '.ok' <<<"$1" 2>/dev/null)" = true ]; }
 
@@ -114,16 +142,16 @@ js_raw() {
   local o
   if [ "$B" = orca ]; then
     o=$("$ORCA" eval --page "$PAGE" --expression "$1" --json 2>"$ST/err")
-    orca_ok "$o" || { echo "eval failed: $(errmsg "$o")"; return 1; }
+    orca_ok "$o" || { errmsg "$o"; return 1; }
     jq -r '.result.result | if type == "string" then . elif . == null then "" else tojson end' <<<"$o"
   else
     o=$(chrome-devtools evaluate_script "() => ($1)" --pageId "$PAGE" --waitForStableDom false --output-format json 2>"$ST/err") \
-      || { echo "evaluate_script failed: $(errmsg "$o")"; return 1; }
+      || { errmsg "$o"; return 1; }
     jq -r '.message // empty' <<<"$o" | sed -n '/^```json$/,/^```$/p' | sed '1d;$d' \
       | jq -r 'if type == "string" then . elif . == null then "" else tojson end'
   fi
 }
-jsv() { local __o; __o=$(js_raw "$2") || bfail "$__o"; printf -v "$1" '%s' "$__o"; }
+jsv() { local __o; __o=$(js_raw "$2") || bfail "could not talk to the Gemini page" "$__o"; printf -v "$1" '%s' "$__o"; }
 
 has() { local r; jsv r "(() => { $EL return String(!!el($(q "$1"))); })()"; [ "$r" = true ]; }
 wait_for() { local i; for i in $(seq 1 "$2"); do has "$1" && return 0; sleep 1; done; return 1; }
@@ -133,11 +161,11 @@ open_page() {
   if [ "$B" = orca ]; then
     o=$("$ORCA" tab create --url "$1" --json 2>"$ST/err")
     PAGE=$(jq -r '.result.browserPageId // empty' <<<"$o" 2>/dev/null)
-    [ -n "$PAGE" ] || bfail "could not open an Orca browser tab: $(errmsg "$o")"
+    [ -n "$PAGE" ] || bfail "could not open a Gemini tab" "$o"
   else
     o=$(chrome-devtools new_page "$1" --background true --output-format json 2>"$ST/err")
     PAGE=$(jq -r '.pages[] | select(.selected) | .id' <<<"$o" 2>/dev/null)
-    [ -n "$PAGE" ] || bfail "could not open a page in the agent Chrome: $(errmsg "$o")"
+    [ -n "$PAGE" ] || bfail "could not open a Gemini tab" "$o"
   fi
 }
 close_page() {
@@ -150,7 +178,7 @@ click() {
   has "$1" || return 1
   if [ "$B" = orca ]; then
     local o; o=$("$ORCA" click --page "$PAGE" --selector "$1" --json 2>"$ST/err")
-    orca_ok "$o" || bfail "click failed: $(errmsg "$o")"
+    orca_ok "$o" || bfail "could not click on the Gemini page" "$o"
   else
     page_click "$1"
   fi
@@ -168,9 +196,9 @@ key() {
     local o
     if [ -n "${2:-}" ]; then o=$("$ORCA" keypress --page "$PAGE" --expect-url "$2" --key "$1" --json 2>"$ST/err")
     else o=$("$ORCA" keypress --page "$PAGE" --key "$1" --json 2>"$ST/err"); fi
-    orca_ok "$o" || bfail "key $1 failed: $(errmsg "$o")"
+    orca_ok "$o" || bfail "could not press $1" "$o"
   else
-    chrome-devtools press_key "$PAGE" "$1" >/dev/null 2>"$ST/err" || bfail "key $1 failed: $(errmsg "")"
+    chrome-devtools press_key "$PAGE" "$1" >/dev/null 2>"$ST/err" || bfail "could not press $1" ""
   fi
 }
 
@@ -179,7 +207,7 @@ key() {
 clear_box() {
   if [ "$B" = orca ]; then
     local o; o=$("$ORCA" select-all --page "$PAGE" --selector "$BOX" --json 2>"$ST/err")
-    orca_ok "$o" || bfail "select-all failed: $(errmsg "$o")"
+    orca_ok "$o" || bfail "could not select text in the prompt box" "$o"
   else
     local r; jsv r "(() => { $EL el($(q "$BOX")).focus(); return 'true'; })()"
     key Control+A
@@ -190,7 +218,7 @@ clear_box() {
 fill_box() {
   if [ "$B" = orca ]; then
     local o; o=$("$ORCA" fill --page "$PAGE" --selector "$BOX" --value-stdin --json 2>"$ST/err" < "$PROMPT_FILE")
-    orca_ok "$o" || bfail "fill failed: $(errmsg "$o")"
+    orca_ok "$o" || bfail "could not fill the prompt box" "$o"
   else
     local r; jsv r "(() => { $EL const b = el($(q "$BOX")); b.focus(); document.execCommand('insertText', false, $(jq -Rs . < "$PROMPT_FILE")); return 'true'; })()"
   fi
@@ -284,7 +312,8 @@ count() { jsv "$1" "String(document.querySelectorAll($(q "$2")).length)"; }
 note_chat_url() {
   [ -s "$ST/chat_url" ] && return 0
   local u; jsv u "location.href"
-  case "$u" in https://gemini.google.com/app/*) echo "$u" > "$ST/chat_url" ;; esac
+  case "$u" in https://gemini.google.com/app/[!/?#]*) echo "$u" > "$ST/chat_url"; return 0 ;; esac
+  return 1
 }
 
 send() {
@@ -316,14 +345,24 @@ send() {
   count before "$RESP"; echo "$((before + 1))" > "$ST/want"
   count nq "$QUERY"
   jsv u "location.href"
-  : > "$ST/sent"
+  : > "$ST/sending"
   key Enter "$u"
   for i in $(seq 1 20); do
     sleep 1; count n "$QUERY"
-    [ "$n" -gt "$nq" ] && break
+    if [ "$n" -gt "$nq" ]; then
+      : > "$ST/sent"
+      rm -f "$ST/sending"
+      break
+    fi
   done
-  [ "$n" -gt "$nq" ] || die 2 "the prompt did not appear in the chat within 20s"
-  note_chat_url
+  if [ ! -e "$ST/sent" ]; then
+    rm -f "$ST/sending"
+    die 2 "the prompt did not appear in the chat within 20s; check Gemini before asking again"
+  fi
+  for i in $(seq 1 10); do
+    note_chat_url && break
+    sleep 1
+  done
 }
 
 STATE_JS='(() => {
@@ -373,7 +412,7 @@ collect() {
   done
   jsv r "$WAITING_JS"
   [ "$r" = true ] && die 10 "the research plan was never started; ask again with --deep"
-  echo "ask-gemini: Deep Research is still running" >&2; exit 9
+  echo "ask-gemini: $(bname) — Deep Research is still running" >&2; exit 9
 }
 
 wait_answer() {
@@ -449,7 +488,7 @@ save() {
     jsv sources '[...new Set([...(document.querySelector("[data-testid=side-panel-deep-research-content]")?.querySelectorAll("a[href^=http]") || [])].map(a => a.href).filter(h => !/google\.com$/.test(new URL(h).hostname)))].map(h => "- " + h).join("\n")'
   else
     if ! copied_answer answer; then
-      echo "ask-gemini: [$B] Copy response gave no Markdown; saving the page text instead (tables lose their layout)" >&2
+      echo "ask-gemini: $(bname) — Copy response gave no Markdown; saving the page text instead (tables lose their layout)" >&2
       jsv answer '([...document.querySelectorAll("section[data-test-id=model-response]")].pop()?.innerText || "").replace(/^Gemini said\s*/, "")'
       answer=$(grep -vxE "[[:space:]]*($ICONS)[[:space:]]*" <<<"$answer")
     fi
@@ -508,13 +547,18 @@ attempt() {
   trap close_page EXIT
   local url
   url=$(cat "$ST/chat_url" 2>/dev/null); [ -n "$url" ] || url="${CHAT:-$HOME_URL}"
-  if [ -e "$ST/sent" ] && [ "$url" = "$HOME_URL" ]; then
-    die 3 "the prompt may have been sent, but its chat URL is unknown; look in Gemini's history before asking again"
+  if [ -e "$ST/sending" ] || { [ -e "$ST/sent" ] && [ ! -s "$ST/chat_url" ]; }; then
+    die 3 "cannot tell whether the question was sent (or its chat link is unknown); check your Gemini chats before asking again"
   fi
   open_page "$url"
   wait_for "$BOX" 30
   if ! wait_for "$SIGNED_IN" 5; then
-    echo "ask-gemini: [$B] Gemini is signed out in this browser" >&2; exit 8
+    if [ "$B" = chrome ]; then
+      printf '%s' "Gemini is signed out (run agent-chrome.sh start and sign in to Google)" > "$ST/chrome_why"
+    else
+      printf '%s' "Gemini is signed out (open gemini.google.com in Orca and sign in to Google)" > "$ST/orca_why"
+    fi
+    exit 8
   fi
   has "$BOX" || die 2 "prompt box not found; Gemini's page may have changed"
   if [ -n "$COLLECT" ]; then collect; return; fi
@@ -523,27 +567,57 @@ attempt() {
   save
 }
 
+check_uncertain_send() {
+  local name why
+  name=$(bname "$1")
+  why=$(cat "$ST/${1}_why" 2>/dev/null)
+  if [ -e "$ST/sending" ]; then
+    die 3 "$name failed while sending the question (${why:-browser error}), so ask-gemini cannot tell whether it was sent; check your Gemini chats before asking again"
+  fi
+  if [ -e "$ST/sent" ] && [ ! -s "$ST/chat_url" ]; then
+    die 3 "$name failed right after sending the question (${why:-browser error}) before Gemini gave a chat link, so ask-gemini cannot open that chat in another browser; check your Gemini chats before asking again"
+  fi
+}
+
 rc=6
-if [ "$ONLY" != chrome ]; then
-  for t in $(seq 1 "$ORCA_TRIES"); do
-    ( attempt orca ); rc=$?
-    [ "$rc" = 7 ] || break
-    echo "ask-gemini: Orca try $t of $ORCA_TRIES failed" >&2
-    [ "$t" -lt "$ORCA_TRIES" ] && sleep 3
-  done
+if [ "$ONLY" != orca ]; then
+  rc=0
+  if ! command -v chrome-devtools >/dev/null; then
+    printf '%s' 'chrome-devtools is not installed (in PowerShell run: npm i -g --prefix "$env:APPDATA\npm" chrome-devtools-mcp)' > "$ST/chrome_why"
+    rc=7
+  elif ! curl -s --max-time 2 "http://127.0.0.1:$PORT/json/version" >/dev/null; then
+    STARTED_CHROME=true
+    if ! bash "$CHROME_SH" start >/dev/null 2>"$ST/err"; then
+      e=$(errmsg "" | sed 's/^agent-chrome: //')
+      printf 'could not start%s' "${e:+ ($e)}" > "$ST/chrome_why"
+      rc=7
+    fi
+  fi
+  if [ "$rc" = 0 ]; then
+    ( attempt chrome ); rc=$?
+  fi
+  [ "$rc" = 7 ] && check_uncertain_send chrome
   case "$rc" in 7|8) ;; *) exit "$rc" ;; esac
-  [ "$ONLY" = orca ] && exit 6
-  echo "ask-gemini: the Orca browser is not usable; falling back to the agent Chrome" >&2
+  stop_started_chrome
+  why=$(cat "$ST/chrome_why" 2>/dev/null)
+  [ "$ONLY" = chrome ] && die 6 "the agent Chrome — ${why:-browser failed}"
+  if [ -e "$ST/sent" ]; then
+    echo "ask-gemini: the agent Chrome failed after sending the question (${why:-browser failed}); opening the same chat in Orca's browser to read the answer" >&2
+  elif [ "$rc" = 8 ]; then
+    echo "ask-gemini: Gemini is signed out in the agent Chrome; trying Orca's browser instead" >&2
+  else
+    echo "ask-gemini: the agent Chrome failed (${why:-browser failed}); trying Orca's browser instead" >&2
+  fi
 fi
 
-command -v chrome-devtools >/dev/null || die 6 'fallback needs chrome-devtools; in PowerShell run: npm i -g --prefix "$env:APPDATA\npm" chrome-devtools-mcp'
-if ! curl -s --max-time 2 "http://127.0.0.1:$PORT/json/version" >/dev/null; then
-  STARTED_CHROME=true
-  bash "$HERE/agent-chrome.sh" start >/dev/null || die 6 "could not start the agent Chrome"
-fi
-( attempt chrome ); rc=$?
-case "$rc" in
-  7) die 6 "the agent Chrome failed too" ;;
-  8) die 6 "Gemini is signed out in the agent Chrome; ask the user to sign in (agent-chrome.sh start)" ;;
-  *) exit "$rc" ;;
-esac
+for t in $(seq 1 "$ORCA_TRIES"); do
+  ( attempt orca ); rc=$?
+  [ "$rc" = 7 ] || break
+  check_uncertain_send orca
+  echo "ask-gemini: Orca's browser try $t of $ORCA_TRIES failed ($(cat "$ST/orca_why" 2>/dev/null))" >&2
+  [ "$t" -lt "$ORCA_TRIES" ] && sleep 3
+done
+case "$rc" in 7|8) ;; *) exit "$rc" ;; esac
+orca_why=$(cat "$ST/orca_why" 2>/dev/null)
+[ "$ONLY" = orca ] && die 6 "Orca's browser — ${orca_why:-browser failed}"
+die 6 "both browsers failed — the agent Chrome: $(cat "$ST/chrome_why" 2>/dev/null); Orca's browser: ${orca_why:-browser failed}"
